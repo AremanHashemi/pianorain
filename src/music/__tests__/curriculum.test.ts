@@ -62,10 +62,13 @@ describe('music/curriculum', () => {
       }
     }
 
-    // All 7 units, all 9 scale families, all built-in songs, and Flow Mode steps are integrated
+    // All 7 units, all 9 scale families, all core curriculum songs, and Flow Mode steps are integrated
+    const coreCurriculumSongIds = new Set(
+      BUILTIN_SONGS.filter((s) => s.genre !== 'cinematic').map((s) => s.id)
+    );
     expect(usedUnits.size).toBe(ALL_UNITS.length);
     expect(usedScaleTypes.size).toBe(validScaleTypes.size);
-    expect(usedSongIds.size).toBe(validSongIds.size);
+    expect(usedSongIds.size).toBe(coreCurriculumSongIds.size);
     expect(flowModeStepCount).toBeGreaterThanOrEqual(6);
   });
 

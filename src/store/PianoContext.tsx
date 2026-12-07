@@ -5,7 +5,6 @@ import type { PianoPresetId } from '../audio/pianoPresets';
 import { pianoSynth } from '../audio/pianoSynth';
 import type { SampleLoadStatus } from '../audio/sampleLoader';
 import { reviewSrsCard } from '../learning/srsEngine';
-import { reviewSrsCard } from '../learning/srsEngine';
 import {
   computeUpdatedStreak,
   DAILY_CURRICULUM,
@@ -514,10 +513,15 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [syncSustainPedal]
   );
 
-  // Sync mic config
+  // Sync mic config & active keyboard bounds (prevents sub-range 60Hz hum ghosts)
   useEffect(() => {
     micInputEngine.updateConfig(deviceSettings.micConfig);
   }, [deviceSettings.micConfig]);
+
+  useEffect(() => {
+    const cfg = KEYBOARD_RANGES[deviceSettings.keyboardRange];
+    micInputEngine.setKeyboardRange(cfg.minMidi, cfg.maxMidi);
+  }, [deviceSettings.keyboardRange]);
 
   const emitNoteEvent = useCallback((ev: UnifiedNoteEvent) => {
     listenersRef.current.forEach((fn) => fn(ev));

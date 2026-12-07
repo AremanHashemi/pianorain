@@ -160,8 +160,8 @@ export const DEFAULT_DEVICE_SETTINGS: DeviceSettings = {
   midiEnabled: false,
   micConfig: {
     mode: 'auto',
-    noiseGateDb: -48,
-    sensitivity: 0.68,
+    noiseGateDb: -44,
+    sensitivity: 0.55,
     a4Hz: 440,
   },
 };

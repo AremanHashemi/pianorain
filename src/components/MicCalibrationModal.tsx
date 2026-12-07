@@ -172,9 +172,47 @@ export const MicCalibrationModal: React.FC = () => {
 
             {noiseMeasureResult !== null && (
               <p className="text-xs text-emerald-300">
-                Noise gate calibrated to <strong>{noiseMeasureResult} dB</strong> based on your room ambiance.
+                Room hum profile captured &amp; noise gate calibrated to <strong>{noiseMeasureResult} dB</strong>.
               </p>
             )}
+
+            {/* Quick Ghost-Note Rejection Presets */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-xs">
+                <span className="text-slate-300">Ghost-Key Rejection Preset</span>
+                <span className="text-[10px] text-slate-500">Recommended: Strict or Balanced for laptop mics</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-slate-900 p-1">
+                {(
+                  [
+                    { label: 'Strict (Speakers + Mic)', sensitivity: 0.42, noiseGateDb: -40 },
+                    { label: 'Balanced', sensitivity: 0.55, noiseGateDb: -44 },
+                    { label: 'Sensitive (Line-In)', sensitivity: 0.72, noiseGateDb: -50 },
+                  ] as const
+                ).map((preset) => {
+                  const active = Math.abs(micConfig.sensitivity - preset.sensitivity) < 0.03;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() =>
+                        updateMicConfig({
+                          sensitivity: preset.sensitivity,
+                          noiseGateDb: preset.noiseGateDb,
+                        })
+                      }
+                      className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors ${
+                        active
+                          ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>

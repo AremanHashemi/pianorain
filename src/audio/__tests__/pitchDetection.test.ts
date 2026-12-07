@@ -120,4 +120,172 @@ describe('audio/PitchTracker debounce & hysteresis', () => {
     expect(offEvents[0].type).toBe('noteoff');
     expect(offEvents[0].midi).toBe(60);
   });
+
+  it('suppresses decay-tail harmonic ghost notes (+12 / +19) when no new onset occurs', () => {
+    const tracker = new PitchTracker(2, 5);
+    const c4 = { midi: 60, frequency: 261.63, cents: 0, confidence: 0.92, amplitude: 0.85 };
+    const ghostC5 = { midi: 72, frequency: 523.25, cents: 2, confidence: 0.55, amplitude: 0.30 };
+    const ghostG5 = { midi: 79, frequency: 783.99, cents: -3, confidence: 0.50, amplitude: 0.25 };
+
+    // Strike C4 with fresh onset
+    tracker.update([c4], { hasOnset: true });
+    const on = tracker.update([c4], { hasOnset: false });
+    expect(on.map((e) => e.midi)).toEqual([60]);
+
+    // While C4 rings out without a new onset, weak harmonic ghosts C5 & G5 appear
+    expect(tracker.update([c4, ghostC5, ghostG5], { hasOnset: false })).toEqual([]);
+    expect(tracker.update([c4, ghostC5, ghostG5], { hasOnset: false })).toEqual([]);
+    expect(tracker.update([c4, ghostC5, ghostG5], { hasOnset: false })).toEqual([]);
+
+    // Now genuinely strike C5 with a fresh onset -> should fire noteon cleanly
+    const realC5 = { midi: 72, frequency: 523.25, cents: 0, confidence: 0.88, amplitude: 0.78 };
+    tracker.update([c4, realC5], { hasOnset: true });
+    const realOn = tracker.update([c4, realC5], { hasOnset: true });
+    expect(realOn.map((e) => `${e.type}:${e.midi}`)).toEqual(['noteon:72']);
+  });
+});
+
+describe('audio/pitchDetection — Real-World Phone & Laptop Mic Ghost Rejection', () => {
+  const sampleRate = 48000;
+  const fftSize = 16384;
+
+  it('rejects E5/B5/E6/G#6 harmonic ghosts when a phone speaker plays E4 with loud h=2..5 overtones', () => {
+    // Reproduces phone/laptop speaker bass roll-off: fundamental E4 (64) is weaker than h=2,3,4,5
+    const buf = new Float32Array(fftSize);
+    const f0 = midiToFrequency(64, 440);
+    const speakerHarmonics = [0.22, 0.78, 0.68, 0.55, 0.42, 0.20];
+    for (let h = 1; h <= speakerHarmonics.length; h++) {
+      const freq = f0 * h;
+      const amp = speakerHarmonics[h - 1] * 0.25;
+      const omega = (2 * Math.PI * freq) / sampleRate;
+      for (let i = 0; i < fftSize; i++) {
+        buf[i] += amp * Math.sin(omega * i);
+      }
+    }
+
+    const mags = computeMagnitudeSpectrum(buf);
+    const detected = detectPolyphonicPitches(mags, sampleRate, fftSize, {
+      a4Hz: 440,
+      minMidi: 36,
+      maxMidi: 96,
+      sensitivity: 0.55,
+    });
+    expect(detected.map((d) => d.midi)).toEqual([64]);
+  });
+
+  it('handles stiff-string piano inharmonicity and slight detuning without spawning upper ghosts', () => {
+    const buf = new Float32Array(fftSize);
+    const f0 = midiToFrequency(60, 440) * Math.pow(2, 14 / 1200); // +14 cents sharp
+    const B = 0.00032; // acoustic/digital piano string stiffness
+    const amps = [1.0, 0.85, 0.52, 0.34, 0.22];
+    for (let h = 1; h <= amps.length; h++) {
+      const freq = h * f0 * Math.sqrt(1 + B * h * h);
+      const omega = (2 * Math.PI * freq) / sampleRate;
+      for (let i = 0; i < fftSize; i++) {
+        buf[i] += amps[h - 1] * 0.2 * Math.sin(omega * i);
+      }
+    }
+
+    const mags = computeMagnitudeSpectrum(buf);
+    const detected = detectPolyphonicPitches(mags, sampleRate, fftSize, {
+      a4Hz: 440,
+      minMidi: 36,
+      maxMidi: 96,
+      sensitivity: 0.55,
+    });
+    expect(detected.map((d) => d.midi)).toEqual([60]);
+  });
+
+  it('prevents sub-octave (octave-down) ghost when low rumble sits an octave below a loud note', () => {
+    // Loud C4 (60) + small low rumble right at C3 (48) frequency
+    const buf = synthesizePianoSignal([60], sampleRate, fftSize, 0.45);
+    const c3Freq = midiToFrequency(48, 440);
+    const omega = (2 * Math.PI * c3Freq) / sampleRate;
+    for (let i = 0; i < fftSize; i++) {
+      buf[i] += 0.055 * Math.sin(omega * i);
+    }
+
+    const mags = computeMagnitudeSpectrum(buf);
+    const detected = detectPolyphonicPitches(mags, sampleRate, fftSize, {
+      a4Hz: 440,
+      minMidi: 36,
+      maxMidi: 96,
+      sensitivity: 0.55,
+    });
+    expect(detected.map((d) => d.midi)).toEqual([60]);
+  });
+
+  it('rejects broadband hammer thump noise and stationary 60Hz hum via noiseProfile subtraction', () => {
+    // 1. Deterministic pseudo-random broadband noise (hammer thump / room hiss)
+    const noise = new Float32Array(fftSize);
+    let seed = 1337;
+    for (let i = 0; i < fftSize; i++) {
+      seed = (seed * 16807) % 2147483647;
+      noise[i] = ((seed / 2147483647) * 2 - 1) * 0.2;
+    }
+    const noiseMags = computeMagnitudeSpectrum(noise);
+    expect(
+      detectPolyphonicPitches(noiseMags, sampleRate, fftSize, { sensitivity: 0.65 })
+    ).toEqual([]);
+
+    // 2. Stationary 60Hz (B1) + 120Hz (B2) mains hum captured in noiseProfile
+    const hum = new Float32Array(fftSize);
+    for (let i = 0; i < fftSize; i++) {
+      hum[i] =
+        0.12 * Math.sin((2 * Math.PI * 60 * i) / sampleRate) +
+        0.08 * Math.sin((2 * Math.PI * 120 * i) / sampleRate);
+    }
+    const humProfile = computeMagnitudeSpectrum(hum);
+
+    // Play A4 (69) over the exact same stationary 60Hz + 120Hz hum
+    const pianoWithHum = synthesizePianoSignal([69], sampleRate, fftSize, 0.35);
+    for (let i = 0; i < fftSize; i++) {
+      pianoWithHum[i] += hum[i];
+    }
+    const combinedMags = computeMagnitudeSpectrum(pianoWithHum);
+    const detected = detectPolyphonicPitches(combinedMags, sampleRate, fftSize, {
+      a4Hz: 440,
+      minMidi: 28,
+      maxMidi: 96,
+      sensitivity: 0.55,
+      noiseProfile: humProfile,
+    });
+    expect(detected.map((d) => d.midi)).toEqual([69]);
+  });
+
+  it('eliminates 3rd-harmonic (+19) G5 ghost when playing C4 with strong midrange 3rd harmonic', () => {
+    // Reproduces playing C4 (60) where h=3 (G5, 784Hz) is almost as loud as C4 (~0.95x),
+    // while h=4/h=5 are normal/moderate (so not a full speaker bass-roll-off profile).
+    const buf = new Float32Array(fftSize);
+    const f0 = midiToFrequency(60, 440);
+    const amps = [1.0, 0.72, 0.95, 0.35, 0.18];
+    for (let h = 1; h <= amps.length; h++) {
+      const freq = f0 * h;
+      const omega = (2 * Math.PI * freq) / sampleRate;
+      for (let i = 0; i < fftSize; i++) {
+        buf[i] += amps[h - 1] * 0.22 * Math.sin(omega * i);
+      }
+    }
+
+    const mags = computeMagnitudeSpectrum(buf);
+    const detected = detectPolyphonicPitches(mags, sampleRate, fftSize, {
+      a4Hz: 440,
+      minMidi: 36,
+      maxMidi: 96,
+      sensitivity: 0.55,
+    });
+    expect(detected.map((d) => d.midi)).toEqual([60]);
+  });
+
+  it('still detects a genuine simultaneous octave chord (C3 + C4 + E4 + G4)', () => {
+    const pcm = synthesizePianoSignal([48, 60, 64, 67], sampleRate, fftSize, 0.48);
+    const mags = computeMagnitudeSpectrum(pcm);
+    const detected = detectPolyphonicPitches(mags, sampleRate, fftSize, {
+      a4Hz: 440,
+      minMidi: 36,
+      maxMidi: 96,
+      sensitivity: 0.60,
+    });
+    expect(detected.map((d) => d.midi)).toEqual([48, 60, 64, 67]);
+  });
 });
