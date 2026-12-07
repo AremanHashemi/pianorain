@@ -916,240 +916,240 @@ export const FallingNotesMode: React.FC = () => {
             className={`no-scrollbar flex flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-white/[0.08] bg-[#0c0f17]/95 backdrop-blur-md transition-all md:flex-wrap ${effectiveZen ? 'px-2.5 py-1 opacity-75 hover:opacity-100' : 'px-3 py-1.5 sm:px-3.5 sm:py-2'
               }`}
           >
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {!effectiveZen && (
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              {!effectiveZen && (
+                <button
+                  onClick={() => setLibraryOpen((o) => !o)}
+                  className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 ${libraryOpen
+                    ? 'border-emerald-400/35 bg-emerald-400/15 text-emerald-200'
+                    : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
+                    }`}
+                  title="Toggle Song Library"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Songs</span>
+                </button>
+              )}
+
               <button
-                onClick={() => setLibraryOpen((o) => !o)}
-                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 ${libraryOpen
-                  ? 'border-emerald-400/35 bg-emerald-400/15 text-emerald-200'
-                  : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
-                  }`}
-                title="Toggle Song Library"
+                onClick={togglePlay}
+                className="flex items-center gap-1.5 rounded-full bg-emerald-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow-sm shadow-emerald-400/20 transition-colors hover:bg-emerald-300 sm:px-4"
               >
-                <FolderOpen className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Songs</span>
+                {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                {isPlaying ? 'Pause' : 'Play'}
               </button>
-            )}
 
-            <button
-              onClick={togglePlay}
-              className="flex items-center gap-1.5 rounded-full bg-emerald-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow-sm shadow-emerald-400/20 transition-colors hover:bg-emerald-300 sm:px-4"
-            >
-              {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              {isPlaying ? 'Pause' : 'Play'}
-            </button>
+              <button
+                onClick={() => resetSongState(-1.2, false)}
+                className="rounded-full border border-white/[0.1] bg-white/[0.04] p-1.5 text-slate-300 transition-colors hover:bg-white/[0.09] hover:text-white"
+                title="Restart Song"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
 
-            <button
-              onClick={() => resetSongState(-1.2, false)}
-              className="rounded-full border border-white/[0.1] bg-white/[0.04] p-1.5 text-slate-300 transition-colors hover:bg-white/[0.09] hover:text-white"
-              title="Restart Song"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
-
-            <div className="hidden pl-1 md:block">
-              <div className="text-xs font-semibold text-white">{song.title}</div>
-              <div className="text-[10px] text-slate-400">
-                {song.composer} · {liveStats.hits}/{liveStats.total} notes
+              <div className="hidden pl-1 md:block">
+                <div className="text-xs font-semibold text-white">{song.title}</div>
+                <div className="text-[10px] text-slate-400">
+                  {song.composer} · {liveStats.hits}/{liveStats.total} notes
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* Practice Style + Hand + Speed + Loop + Fit Keys + Rotate + Zen */}
-          <div className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2 md:flex-wrap">
-            {/* Style Switcher */}
-            <div className="flex shrink-0 items-center rounded-full border border-white/[0.08] bg-[#080a0f] p-0.5 text-[11px]">
-              {(
-                [
-                  { id: 'wait', label: 'Wait Mode', short: 'Wait' },
-                  { id: 'flow', label: 'Flow', short: 'Flow' },
-                  { id: 'listen', label: 'Listen', short: 'Listen' },
-                ] as Array<{ id: PracticeStyle; label: string; short: string }>
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-label={opt.label}
-                  onClick={() => handlePracticeStyleChange(opt.id)}
-                  className={`flex items-center gap-1 rounded-full px-2 py-1 font-medium transition-colors sm:px-2.5 ${practiceStyle === opt.id
-                    ? 'bg-emerald-400/18 text-emerald-200'
-                    : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                >
-                  {opt.id === 'listen' && <Headphones className="h-3 w-3" />}
-                  <span className="sm:hidden">{opt.short}</span>
-                  <span className="hidden sm:inline">{opt.label}</span>
-                </button>
-              ))}
-            </div>
+            {/* Practice Style + Hand + Speed + Loop + Fit Keys + Rotate + Zen */}
+            <div className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2 md:flex-wrap">
+              {/* Style Switcher */}
+              <div className="flex shrink-0 items-center rounded-full border border-white/[0.08] bg-[#080a0f] p-0.5 text-[11px]">
+                {(
+                  [
+                    { id: 'wait', label: 'Wait Mode', short: 'Wait' },
+                    { id: 'flow', label: 'Flow', short: 'Flow' },
+                    { id: 'listen', label: 'Listen', short: 'Listen' },
+                  ] as Array<{ id: PracticeStyle; label: string; short: string }>
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-label={opt.label}
+                    onClick={() => handlePracticeStyleChange(opt.id)}
+                    className={`flex items-center gap-1 rounded-full px-2 py-1 font-medium transition-colors sm:px-2.5 ${practiceStyle === opt.id
+                      ? 'bg-emerald-400/18 text-emerald-200'
+                      : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                  >
+                    {opt.id === 'listen' && <Headphones className="h-3 w-3" />}
+                    <span className="sm:hidden">{opt.short}</span>
+                    <span className="hidden sm:inline">{opt.label}</span>
+                  </button>
+                ))}
+              </div>
 
-            {!effectiveZen && (
-              <>
-                {/* Hand Isolation */}
-                <div className="flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#080a0f] p-0.5 text-[11px]">
-                  <Hand className="ml-1.5 h-3 w-3 text-slate-500" />
-                  {(['both', 'left', 'right'] as HandFilter[]).map((h) => (
+              {!effectiveZen && (
+                <>
+                  {/* Hand Isolation */}
+                  <div className="flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#080a0f] p-0.5 text-[11px]">
+                    <Hand className="ml-1.5 h-3 w-3 text-slate-500" />
+                    {(['both', 'left', 'right'] as HandFilter[]).map((h) => (
+                      <button
+                        key={h}
+                        onClick={() => setHandFilter(h)}
+                        className={`rounded-full px-2 py-1 font-medium capitalize transition-colors ${handFilter === h
+                          ? h === 'left'
+                            ? 'bg-indigo-400/22 text-indigo-200'
+                            : 'bg-emerald-400/18 text-emerald-200'
+                          : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                      >
+                        {h}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Speed Control */}
+                  <div className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#080a0f] px-3 py-1 text-[11px]">
+                    <Gauge className="h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="range"
+                      min={0.25}
+                      max={1.5}
+                      step={0.05}
+                      value={tempoScale}
+                      onChange={(e) => setTempoScale(parseFloat(e.target.value))}
+                      className="w-16"
+                      title="Playback Speed"
+                    />
+                    <span className="w-16 font-mono text-[10px] text-slate-300">
+                      {Math.round(tempoScale * 100)}% ({effectiveBpm})
+                    </span>
+                  </div>
+
+                  {/* A-B Loop Controls */}
+                  <div className="flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#080a0f] px-2 py-0.5 text-[10px]">
+                    <Repeat className={`h-3 w-3 ${loopRange ? 'text-amber-300' : 'text-slate-500'}`} />
                     <button
-                      key={h}
-                      onClick={() => setHandFilter(h)}
-                      className={`rounded-full px-2 py-1 font-medium capitalize transition-colors ${handFilter === h
-                        ? h === 'left'
-                          ? 'bg-indigo-400/22 text-indigo-200'
-                          : 'bg-emerald-400/18 text-emerald-200'
-                        : 'text-slate-400 hover:text-slate-200'
+                      onClick={() => setLoopA(Math.max(0, currentTimeRef.current))}
+                      className={`rounded-full px-1.5 py-0.5 font-mono font-semibold ${loopA !== null ? 'bg-amber-400/20 text-amber-200' : 'text-slate-400 hover:text-white'
                         }`}
+                      title="Set Loop Start (A)"
                     >
-                      {h}
+                      A
                     </button>
-                  ))}
-                </div>
+                    <button
+                      onClick={() => setLoopB(Math.max((loopA ?? 0) + 1, currentTimeRef.current))}
+                      className={`rounded-full px-1.5 py-0.5 font-mono font-semibold ${loopB !== null ? 'bg-amber-400/20 text-amber-200' : 'text-slate-400 hover:text-white'
+                        }`}
+                      title="Set Loop End (B)"
+                    >
+                      B
+                    </button>
+                    {loopRange && (
+                      <button
+                        type="button"
+                        onClick={() => setTempoLadder((v) => !v)}
+                        className={`flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-mono font-semibold transition-colors ${tempoLadder
+                          ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
+                          : 'text-slate-400 hover:text-white'
+                          }`}
+                        title="Tempo Ladder: automatically increase speed +5% after each clean (>=90%) loop pass"
+                      >
+                        <TrendingUp className="h-2.5 w-2.5" />
+                        +5%
+                      </button>
+                    )}
+                    {(loopA !== null || loopB !== null) && (
+                      <button
+                        onClick={() => {
+                          setLoopA(null);
+                          setLoopB(null);
+                          setTempoLadder(false);
+                        }}
+                        className="rounded px-1 text-slate-500 hover:text-rose-300"
+                        title="Clear A-B Loop"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
 
-                {/* Speed Control */}
-                <div className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#080a0f] px-3 py-1 text-[11px]">
-                  <Gauge className="h-3.5 w-3.5 text-slate-400" />
-                  <input
-                    type="range"
-                    min={0.25}
-                    max={1.5}
-                    step={0.05}
-                    value={tempoScale}
-                    onChange={(e) => setTempoScale(parseFloat(e.target.value))}
-                    className="w-16"
-                    title="Playback Speed"
-                  />
-                  <span className="w-16 font-mono text-[10px] text-slate-300">
-                    {Math.round(tempoScale * 100)}% ({effectiveBpm})
-                  </span>
-                </div>
-
-                {/* A-B Loop Controls */}
-                <div className="flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#080a0f] px-2 py-0.5 text-[10px]">
-                  <Repeat className={`h-3 w-3 ${loopRange ? 'text-amber-300' : 'text-slate-500'}`} />
-                  <button
-                    onClick={() => setLoopA(Math.max(0, currentTimeRef.current))}
-                    className={`rounded-full px-1.5 py-0.5 font-mono font-semibold ${loopA !== null ? 'bg-amber-400/20 text-amber-200' : 'text-slate-400 hover:text-white'
-                      }`}
-                    title="Set Loop Start (A)"
-                  >
-                    A
-                  </button>
-                  <button
-                    onClick={() => setLoopB(Math.max((loopA ?? 0) + 1, currentTimeRef.current))}
-                    className={`rounded-full px-1.5 py-0.5 font-mono font-semibold ${loopB !== null ? 'bg-amber-400/20 text-amber-200' : 'text-slate-400 hover:text-white'
-                      }`}
-                    title="Set Loop End (B)"
-                  >
-                    B
-                  </button>
-                  {loopRange && (
+                  {/* Live Harmony Chords Toggle */}
+                  {songChords.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setTempoLadder((v) => !v)}
-                      className={`flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-mono font-semibold transition-colors ${tempoLadder
-                        ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
-                        : 'text-slate-400 hover:text-white'
+                      onClick={() => setShowChordsOverlay((v) => !v)}
+                      className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${showChordsOverlay
+                        ? 'border-indigo-400/40 bg-indigo-400/15 text-indigo-200'
+                        : 'border-white/[0.1] bg-white/[0.04] text-slate-400 hover:text-white'
                         }`}
-                      title="Tempo Ladder: automatically increase speed +5% after each clean (>=90%) loop pass"
+                      title="Show live chord symbols while playing"
                     >
-                      <TrendingUp className="h-2.5 w-2.5" />
-                      +5%
+                      <Music className="h-3 w-3" />
+                      <span className="hidden md:inline">Chords</span>
                     </button>
                   )}
-                  {(loopA !== null || loopB !== null) && (
-                    <button
-                      onClick={() => {
-                        setLoopA(null);
-                        setLoopB(null);
-                        setTempoLadder(false);
-                      }}
-                      className="rounded px-1 text-slate-500 hover:text-rose-300"
-                      title="Clear A-B Loop"
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
+                </>
+              )}
 
-                {/* Live Harmony Chords Toggle */}
-                {songChords.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowChordsOverlay((v) => !v)}
-                    className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${showChordsOverlay
-                      ? 'border-indigo-400/40 bg-indigo-400/15 text-indigo-200'
-                      : 'border-white/[0.1] bg-white/[0.04] text-slate-400 hover:text-white'
-                      }`}
-                    title="Show live chord symbols while playing"
-                  >
-                    <Music className="h-3 w-3" />
-                    <span className="hidden md:inline">Chords</span>
-                  </button>
-                )}
-              </>
-            )}
+              {/* Fit Piano Width to Played Song Keys */}
+              {fittedSongRange && (
+                <button
+                  type="button"
+                  onClick={() => setFitToSong(!fitToSong)}
+                  aria-pressed={fitToSong}
+                  className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${fitToSong
+                    ? 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200'
+                    : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
+                    }`}
+                  title={
+                    fitToSong
+                      ? `Fitted to song keys (${fittedSongRange.label}) — click to restore full keyboard`
+                      : `Cut piano width to the ${fittedSongRange.totalKeyCount} keys played in this song (${fittedSongRange.label})`
+                  }
+                >
+                  <Shrink className="h-3 w-3" />
+                  <span>{fitToSong ? `Fit ${fittedSongRange.label}` : 'Fit Keys'}</span>
+                </button>
+              )}
 
-            {/* Fit Piano Width to Played Song Keys */}
-            {fittedSongRange && (
+              {/* Rotate to Landscape Play Mode (works on iPhone even with Portrait Lock ON) */}
+              {!isCompactLandscape && (
+                <button
+                  type="button"
+                  onClick={toggleRotatedStage}
+                  aria-pressed={rotatedStage}
+                  className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${rotatedStage
+                    ? 'border-sky-400/45 bg-sky-400/15 text-sky-200'
+                    : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
+                    }`}
+                  title={
+                    rotatedStage
+                      ? 'Exit Rotated Landscape Stage'
+                      : 'Rotate into landscape play mode & fit piano keys to this song'
+                  }
+                >
+                  <RotateCw className="h-3 w-3" />
+                  <span>{rotatedStage ? 'Exit Rotate' : 'Rotate'}</span>
+                </button>
+              )}
+
+              {/* Zen Practice Toggle (also available in Rotated Stage to hide all top chrome) */}
               <button
                 type="button"
-                onClick={() => setFitToSong(!fitToSong)}
-                aria-pressed={fitToSong}
-                className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${fitToSong
-                  ? 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200'
+                aria-label={zenMode ? 'Exit Zen' : 'Zen'}
+                onClick={() => {
+                  const next = !zenMode;
+                  setZenMode(next);
+                  if (next) setLibraryOpen(false);
+                }}
+                className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${zenMode
+                  ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
                   : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
                   }`}
-                title={
-                  fitToSong
-                    ? `Fitted to song keys (${fittedSongRange.label}) — click to restore full keyboard`
-                    : `Cut piano width to the ${fittedSongRange.totalKeyCount} keys played in this song (${fittedSongRange.label})`
-                }
+                title={zenMode ? 'Exit Zen Mode' : 'Distraction-free Zen Practice Mode'}
               >
-                <Shrink className="h-3 w-3" />
-                <span>{fitToSong ? `Fit ${fittedSongRange.label}` : 'Fit Keys'}</span>
+                {zenMode ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+                <span className="hidden sm:inline">{zenMode ? 'Exit Zen' : 'Zen'}</span>
               </button>
-            )}
-
-            {/* Rotate to Landscape Play Mode (works on iPhone even with Portrait Lock ON) */}
-            {!isCompactLandscape && (
-              <button
-                type="button"
-                onClick={toggleRotatedStage}
-                aria-pressed={rotatedStage}
-                className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${rotatedStage
-                  ? 'border-sky-400/45 bg-sky-400/15 text-sky-200'
-                  : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
-                  }`}
-                title={
-                  rotatedStage
-                    ? 'Exit Rotated Landscape Stage'
-                    : 'Rotate into landscape play mode & fit piano keys to this song'
-                }
-              >
-                <RotateCw className="h-3 w-3" />
-                <span>{rotatedStage ? 'Exit Rotate' : 'Rotate'}</span>
-              </button>
-            )}
-
-            {/* Zen Practice Toggle (also available in Rotated Stage to hide all top chrome) */}
-            <button
-              type="button"
-              aria-label={zenMode ? 'Exit Zen' : 'Zen'}
-              onClick={() => {
-                const next = !zenMode;
-                setZenMode(next);
-                if (next) setLibraryOpen(false);
-              }}
-              className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${zenMode
-                ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
-                : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
-                }`}
-              title={zenMode ? 'Exit Zen Mode' : 'Distraction-free Zen Practice Mode'}
-            >
-              {zenMode ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-              <span className="hidden sm:inline">{zenMode ? 'Exit Zen' : 'Zen'}</span>
-            </button>
+            </div>
           </div>
-        </div>
         )}
 
         {/* Timeline Scrubber (hidden in Zen / Mobile Portrait / Compact Landscape / Rotated Stage) */}
@@ -1304,76 +1304,76 @@ export const FallingNotesMode: React.FC = () => {
                   </div>
                 </div>
 
-              <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5">
-                {filteredSongs.map((s) => {
-                  const selected = s.id === song.id;
-                  const best = songScores[s.id];
-                  const badge = DIFFICULTY_BADGE[s.difficulty];
-                  return (
-                    <div
-                      key={s.id}
-                      onClick={() => {
-                        setSelectedSongId(s.id);
-                        if (isMobile) setLibraryOpen(false);
-                      }}
-                      className={`group cursor-pointer rounded-xl border p-2.5 transition-all ${selected
-                        ? 'border-emerald-500/50 bg-emerald-500/10 shadow-sm'
-                        : 'border-slate-800/80 bg-[#141a27]/70 hover:border-slate-700 hover:bg-[#171f2e]'
-                        }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-semibold text-white">{s.title}</div>
-                          <div className="truncate text-[11px] text-slate-400">{s.composer}</div>
+                <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5">
+                  {filteredSongs.map((s) => {
+                    const selected = s.id === song.id;
+                    const best = songScores[s.id];
+                    const badge = DIFFICULTY_BADGE[s.difficulty];
+                    return (
+                      <div
+                        key={s.id}
+                        onClick={() => {
+                          setSelectedSongId(s.id);
+                          if (isMobile) setLibraryOpen(false);
+                        }}
+                        className={`group cursor-pointer rounded-xl border p-2.5 transition-all ${selected
+                          ? 'border-emerald-500/50 bg-emerald-500/10 shadow-sm'
+                          : 'border-slate-800/80 bg-[#141a27]/70 hover:border-slate-700 hover:bg-[#171f2e]'
+                          }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-semibold text-white">{s.title}</div>
+                            <div className="truncate text-[11px] text-slate-400">{s.composer}</div>
+                          </div>
+                          {s.isCustom && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeCustomSong(s.id);
+                              }}
+                              className="rounded p-1 text-slate-500 opacity-0 hover:bg-rose-500/20 hover:text-rose-300 group-hover:opacity-100"
+                              title="Delete recorded take"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
-                        {s.isCustom && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              removeCustomSong(s.id);
-                            }}
-                            className="rounded p-1 text-slate-500 opacity-0 hover:bg-rose-500/20 hover:text-rose-300 group-hover:opacity-100"
-                            title="Delete recorded take"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1">
+                            {s.genre === 'pop' && (
+                              <span className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-fuchsia-300">
+                                Pop
+                              </span>
+                            )}
+                            {s.genre === 'classic-rock' && (
+                              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                                Classic
+                              </span>
+                            )}
+                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${badge.classes}`}>
+                              {s.isCustom ? 'Studio Take' : badge.label}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 text-[10px] text-slate-400">
+                            <span className="font-mono">{s.bpm} BPM</span>
+                            {best && (
+                              <span className="flex items-center gap-0.5 font-mono font-semibold text-amber-300">
+                                <Trophy className="h-2.5 w-2.5" />
+                                {best.bestAccuracy}%
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <div className="mt-2 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1">
-                          {s.genre === 'pop' && (
-                            <span className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-fuchsia-300">
-                              Pop
-                            </span>
-                          )}
-                          {s.genre === 'classic-rock' && (
-                            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                              Classic
-                            </span>
-                          )}
-                          <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${badge.classes}`}>
-                            {s.isCustom ? 'Studio Take' : badge.label}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 text-[10px] text-slate-400">
-                          <span className="font-mono">{s.bpm} BPM</span>
-                          {best && (
-                            <span className="flex items-center gap-0.5 font-mono font-semibold text-amber-300">
-                              <Trophy className="h-2.5 w-2.5" />
-                              {best.bestAccuracy}%
-                            </span>
-                          )}
-                        </div>
-                      </div>
+                    );
+                  })}
+                  {filteredSongs.length === 0 && (
+                    <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">
+                      No songs match this filter yet.
                     </div>
-                  );
-                })}
-                {filteredSongs.length === 0 && (
-                  <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">
-                    No songs match this filter yet.
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
               </aside>
             </div>
           )}

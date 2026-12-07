@@ -138,9 +138,9 @@ export function useMobileViewport(): MobileViewportState {
       const next = readViewport();
       setViewport((prev) =>
         prev.width === next.width &&
-        prev.height === next.height &&
-        prev.isMobile === next.isMobile &&
-        prev.isCompactLandscape === next.isCompactLandscape
+          prev.height === next.height &&
+          prev.isMobile === next.isMobile &&
+          prev.isCompactLandscape === next.isCompactLandscape
           ? prev
           : next
       );

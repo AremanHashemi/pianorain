@@ -266,8 +266,8 @@ export const PianoKeyboard: React.FC = () => {
           onClick={() => setSustainLatched(!sustainLatched)}
           aria-pressed={sustainActive}
           className={`absolute -top-6 left-3 z-20 inline-flex items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-[10px] font-medium backdrop-blur transition-colors ${sustainActive
-              ? 'border-amber-400/40 bg-amber-500/20 text-amber-200'
-              : 'border-white/[0.1] bg-[#0c0f17]/95 text-slate-400 hover:text-slate-100'
+            ? 'border-amber-400/40 bg-amber-500/20 text-amber-200'
+            : 'border-white/[0.1] bg-[#0c0f17]/95 text-slate-400 hover:text-slate-100'
             }`}
           title="Toggle Sustain (Damper) Pedal — or hold Spacebar / press USB MIDI pedal"
         >
@@ -295,8 +295,8 @@ export const PianoKeyboard: React.FC = () => {
       {/* Flush Acoustic Crimson Felt Rail (warms to amber when sustain pedal is held) */}
       <div
         className={`h-[3px] w-full shrink-0 transition-colors duration-150 ${sustainActive
-            ? 'bg-gradient-to-r from-amber-700 via-amber-400 to-amber-700 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
-            : 'bg-gradient-to-r from-rose-950 via-red-800/90 to-rose-950'
+          ? 'bg-gradient-to-r from-amber-700 via-amber-400 to-amber-700 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
+          : 'bg-gradient-to-r from-rose-950 via-red-800/90 to-rose-950'
           }`}
       />
 
@@ -347,8 +347,8 @@ export const PianoKeyboard: React.FC = () => {
               {hint?.scaleDot && !hint.finger && (
                 <span
                   className={`mb-1 h-2.5 w-2.5 rounded-full ${hint.isRoot
-                      ? 'bg-amber-500 ring-2 ring-amber-200'
-                      : 'bg-emerald-600/80'
+                    ? 'bg-amber-500 ring-2 ring-amber-200'
+                    : 'bg-emerald-600/80'
                     }`}
                 />
               )}

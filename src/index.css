@@ -24,6 +24,7 @@
     html.ios-standalone {
       --safe-top: max(env(safe-area-inset-top, 0px), 24px);
     }
+
     html.ios-standalone.ios-notched {
       --safe-top: max(env(safe-area-inset-top, 0px), 54px);
       --safe-bottom: max(env(safe-area-inset-bottom, 0px), 20px);
@@ -34,6 +35,7 @@
     html.ios-standalone {
       --safe-top: env(safe-area-inset-top, 0px);
     }
+
     html.ios-standalone.ios-notched {
       --safe-left: max(env(safe-area-inset-left, 0px), 48px);
       --safe-right: max(env(safe-area-inset-right, 0px), 48px);
@@ -71,7 +73,9 @@
     background-color: var(--studio-bg);
   }
 
-  @media (display-mode: standalone), (display-mode: fullscreen) {
+  @media (display-mode: standalone),
+  (display-mode: fullscreen) {
+
     html.ios-standalone,
     html.ios-standalone body,
     html.ios-standalone #root {
@@ -89,7 +93,8 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  code, .font-mono {
+  code,
+  .font-mono {
     font-family: 'JetBrains Mono', ui-monospace, monospace;
   }
 }
@@ -103,12 +108,10 @@
 }
 
 .obsidian-hero {
-  background: linear-gradient(
-    135deg,
-    rgba(52, 211, 153, 0.12) 0%,
-    rgba(18, 22, 34, 0.96) 52%,
-    rgba(245, 196, 81, 0.10) 100%
-  );
+  background: linear-gradient(135deg,
+      rgba(52, 211, 153, 0.12) 0%,
+      rgba(18, 22, 34, 0.96) 52%,
+      rgba(245, 196, 81, 0.10) 100%);
 }
 
 /* Custom sleek studio scrollbars */
@@ -116,13 +119,16 @@
   width: 6px;
   height: 6px;
 }
+
 ::-webkit-scrollbar-track {
   background: #090c12;
 }
+
 ::-webkit-scrollbar-thumb {
   background: rgba(148, 163, 184, 0.22);
   border-radius: 999px;
 }
+
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.38);
 }
@@ -136,9 +142,11 @@ input[type="range"] {
   0% {
     box-shadow: 0 0 0 0 rgba(245, 196, 81, 0.45);
   }
+
   70% {
     box-shadow: 0 0 0 8px rgba(245, 196, 81, 0);
   }
+
   100% {
     box-shadow: 0 0 0 0 rgba(245, 196, 81, 0);
   }
@@ -153,6 +161,7 @@ input[type="range"] {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -233,10 +242,12 @@ input[type="range"] {
 html.theme-daylight {
   color-scheme: light;
 }
+
 html.theme-daylight body {
   background-color: #f6f3ec;
   color: #1c1b19;
 }
+
 html.theme-daylight .bg-\[\#080a0f\],
 html.theme-daylight .bg-\[\#090c13\],
 html.theme-daylight .bg-\[\#090c12\],
@@ -246,6 +257,7 @@ html.theme-daylight .bg-\[\#0a0d14\]\/75 {
   background-color: #f4f0e7 !important;
   color: #1c1b19;
 }
+
 html.theme-daylight .bg-\[\#0c0f17\],
 html.theme-daylight .bg-\[\#0c0f17\]\/95,
 html.theme-daylight .bg-\[\#0e121c\],
@@ -258,15 +270,18 @@ html.theme-daylight .bg-\[\#0d111a\] {
   background-color: #fffdf9 !important;
   color: #1c1b19;
 }
+
 html.theme-daylight .text-white,
 html.theme-daylight .text-slate-100,
 html.theme-daylight .text-slate-200 {
   color: #1c1917 !important;
 }
+
 html.theme-daylight .text-slate-300,
 html.theme-daylight .text-slate-400 {
   color: #57534e !important;
 }
+
 html.theme-daylight .border-slate-800,
 html.theme-daylight .border-slate-700,
 html.theme-daylight .border-white\/\[0\.07\],

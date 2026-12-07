@@ -104,11 +104,10 @@ export const MicCalibrationModal: React.FC = () => {
               </span>
               <button
                 onClick={() => (micRunning ? void stopMic() : void startMic(micConfig.deviceId))}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  micRunning
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${micRunning
                     ? 'bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/40 hover:bg-rose-500/25'
                     : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                }`}
+                  }`}
               >
                 {micRunning ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
                 {micRunning ? 'Stop Microphone' : 'Start Listening'}
@@ -207,11 +206,10 @@ export const MicCalibrationModal: React.FC = () => {
                           noiseGateDb: preset.noiseGateDb,
                         })
                       }
-                      className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors ${
-                        active
+                      className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors ${active
                           ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                           : 'text-slate-400 hover:text-slate-200'
-                      }`}
+                        }`}
                     >
                       {preset.label}
                     </button>
@@ -264,11 +262,10 @@ export const MicCalibrationModal: React.FC = () => {
                     <button
                       key={m}
                       onClick={() => updateMicConfig({ mode: m })}
-                      className={`rounded-md py-1 text-[11px] font-medium capitalize transition-colors ${
-                        micConfig.mode === m
+                      className={`rounded-md py-1 text-[11px] font-medium capitalize transition-colors ${micConfig.mode === m
                           ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                           : 'text-slate-400 hover:text-slate-200'
-                      }`}
+                        }`}
                     >
                       {m}
                     </button>
@@ -305,11 +302,10 @@ export const MicCalibrationModal: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-3">
               <div
-                className={`flex items-center justify-between rounded-xl border p-3 ${
-                  c4Verified
+                className={`flex items-center justify-between rounded-xl border p-3 ${c4Verified
                     ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
                     : 'border-slate-800 bg-slate-900/70 text-slate-300'
-                }`}
+                  }`}
               >
                 <div>
                   <div className="text-xs font-semibold">Strike Middle C (C4)</div>
@@ -321,11 +317,10 @@ export const MicCalibrationModal: React.FC = () => {
               </div>
 
               <div
-                className={`flex items-center justify-between rounded-xl border p-3 ${
-                  triadVerified
+                className={`flex items-center justify-between rounded-xl border p-3 ${triadVerified
                     ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
                     : 'border-slate-800 bg-slate-900/70 text-slate-300'
-                }`}
+                  }`}
               >
                 <div>
                   <div className="text-xs font-semibold">Play C Major (C4-E4-G4)</div>
@@ -342,11 +337,11 @@ export const MicCalibrationModal: React.FC = () => {
               <span className="font-mono font-semibold text-amber-300">
                 {micTelemetry.detected.length > 0
                   ? micTelemetry.detected
-                      .map(
-                        (d) =>
-                          `${midiToNoteName(d.midi)} (${d.cents >= 0 ? `+${d.cents}` : d.cents}¢)`
-                      )
-                      .join(' · ')
+                    .map(
+                      (d) =>
+                        `${midiToNoteName(d.midi)} (${d.cents >= 0 ? `+${d.cents}` : d.cents}¢)`
+                    )
+                    .join(' · ')
                   : primary
                     ? midiToNoteName(primary.midi)
                     : 'Waiting for piano note...'}

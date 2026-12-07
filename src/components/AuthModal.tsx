@@ -218,13 +218,12 @@ export const AuthModal: React.FC = () => {
                     <CloudOff className="h-5 w-5 text-amber-400" />
                   ) : (
                     <Cloud
-                      className={`h-5 w-5 ${
-                        syncStatus === 'error'
+                      className={`h-5 w-5 ${syncStatus === 'error'
                           ? 'text-rose-400'
                           : syncStatus === 'syncing'
                             ? 'animate-pulse text-amber-300'
                             : 'text-emerald-400'
-                      }`}
+                        }`}
                     />
                   )}
                   <div>
@@ -291,9 +290,8 @@ export const AuthModal: React.FC = () => {
               </div>
               {backupMessage && (
                 <p
-                  className={`mt-2 text-xs ${
-                    backupMessage.ok ? 'text-emerald-300' : 'text-rose-300'
-                  }`}
+                  className={`mt-2 text-xs ${backupMessage.ok ? 'text-emerald-300' : 'text-rose-300'
+                    }`}
                 >
                   {backupMessage.text}
                 </p>
@@ -333,11 +331,10 @@ export const AuthModal: React.FC = () => {
                       setTab(item.id);
                       clearAuthError();
                     }}
-                    className={`flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-semibold transition-colors ${
-                      active
+                    className={`flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-semibold transition-colors ${active
                         ? 'border-emerald-400 text-emerald-300'
                         : 'border-transparent text-slate-400 hover:text-slate-200'
-                    }`}
+                      }`}
                   >
                     <Icon className="h-3.5 w-3.5" />
                     {item.label}
@@ -519,11 +516,10 @@ export const AuthModal: React.FC = () => {
                         selectLocalProfile(null);
                         handleClose();
                       }}
-                      className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
-                        user.isGuest
+                      className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition-colors ${user.isGuest
                           ? 'border-emerald-500/50 bg-emerald-500/10'
                           : 'border-slate-800 bg-[#0b0e14] hover:border-slate-700'
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center gap-2.5">
                         <div className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-700 text-[11px] font-bold text-slate-200">
@@ -552,11 +548,10 @@ export const AuthModal: React.FC = () => {
                       return (
                         <div
                           key={profile.id}
-                          className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 ${
-                            active
+                          className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 ${active
                               ? 'border-emerald-500/50 bg-emerald-500/10'
                               : 'border-slate-800 bg-[#0b0e14]'
-                          }`}
+                            }`}
                         >
                           <button
                             type="button"
@@ -642,11 +637,10 @@ export const AuthModal: React.FC = () => {
                             type="button"
                             onClick={() => setNewProfileColor(color)}
                             aria-label={`Pick color ${color}`}
-                            className={`h-5 w-5 rounded-full transition-transform ${
-                              newProfileColor === color
+                            className={`h-5 w-5 rounded-full transition-transform ${newProfileColor === color
                                 ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-[#0b0e14]'
                                 : 'opacity-70 hover:opacity-100'
-                            }`}
+                              }`}
                             style={{ backgroundColor: color }}
                           />
                         ))}
@@ -700,11 +694,10 @@ export const AuthModal: React.FC = () => {
                           key={opt.id}
                           type="button"
                           onClick={() => setImportStrategy(opt.id)}
-                          className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold transition-colors ${
-                            importStrategy === opt.id
+                          className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold transition-colors ${importStrategy === opt.id
                               ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                               : 'border border-slate-700 text-slate-400 hover:text-slate-200'
-                          }`}
+                            }`}
                         >
                           {opt.label}
                         </button>
@@ -729,11 +722,10 @@ export const AuthModal: React.FC = () => {
 
                   {backupMessage && (
                     <div
-                      className={`rounded-xl border px-3.5 py-2.5 text-xs ${
-                        backupMessage.ok
+                      className={`rounded-xl border px-3.5 py-2.5 text-xs ${backupMessage.ok
                           ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
                           : 'border-rose-500/40 bg-rose-500/10 text-rose-300'
-                      }`}
+                        }`}
                     >
                       {backupMessage.text}
                     </div>

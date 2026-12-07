@@ -129,8 +129,8 @@ export const StudioSettingsDrawer: React.FC = () => {
                   type="button"
                   onClick={() => setTheme('obsidian')}
                   className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-semibold transition-all ${theme === 'obsidian'
-                      ? 'bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/40'
-                      : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/40'
+                    : 'text-slate-400 hover:text-slate-200'
                     }`}
                 >
                   <Moon className="h-3.5 w-3.5" />
@@ -140,8 +140,8 @@ export const StudioSettingsDrawer: React.FC = () => {
                   type="button"
                   onClick={() => setTheme('daylight')}
                   className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-semibold transition-all ${theme === 'daylight'
-                      ? 'bg-amber-400/20 text-amber-300 ring-1 ring-amber-400/40'
-                      : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-amber-400/20 text-amber-300 ring-1 ring-amber-400/40'
+                    : 'text-slate-400 hover:text-slate-200'
                     }`}
                 >
                   <Sun className="h-3.5 w-3.5" />
@@ -159,8 +159,8 @@ export const StudioSettingsDrawer: React.FC = () => {
                     type="button"
                     onClick={() => setKeyboardRange(id)}
                     className={`rounded-lg py-1.5 text-[11px] font-semibold transition-all ${keyboardRange === id
-                        ? 'bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/40'
-                        : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/40'
+                      : 'text-slate-400 hover:text-slate-200'
                       }`}
                   >
                     {KEYBOARD_RANGES[id].shortLabel}
@@ -246,10 +246,10 @@ export const StudioSettingsDrawer: React.FC = () => {
                 {PIANO_PRESETS[pianoPreset].usesSamples && (
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${sampleStatus === 'ready'
-                        ? 'bg-emerald-400/15 text-emerald-300'
-                        : sampleStatus === 'loading'
-                          ? 'bg-amber-400/15 text-amber-300'
-                          : 'bg-white/[0.06] text-slate-400'
+                      ? 'bg-emerald-400/15 text-emerald-300'
+                      : sampleStatus === 'loading'
+                        ? 'bg-amber-400/15 text-amber-300'
+                        : 'bg-white/[0.06] text-slate-400'
                       }`}
                   >
                     {sampleStatus === 'ready'
@@ -269,8 +269,8 @@ export const StudioSettingsDrawer: React.FC = () => {
                     type="button"
                     onClick={() => setPianoPreset(preset.id)}
                     className={`rounded-lg px-2.5 py-1.5 text-left transition-all ${pianoPreset === preset.id
-                        ? 'bg-emerald-400/15 text-emerald-200 ring-1 ring-emerald-400/40'
-                        : 'text-slate-400 hover:bg-white/[0.03] hover:text-slate-200'
+                      ? 'bg-emerald-400/15 text-emerald-200 ring-1 ring-emerald-400/40'
+                      : 'text-slate-400 hover:bg-white/[0.03] hover:text-slate-200'
                       }`}
                   >
                     <div className="text-[11px] font-semibold">{preset.label}</div>
