@@ -2,6 +2,7 @@ import { noteNameToMidi } from './notes';
 import type { SongData, SongDifficulty, SongGenre, SongNote } from './midiParser';
 import { CLASSIC_PIANO_SONGS } from './classicSongs';
 import { CINEMATIC_PIANO_SONGS } from './cinematicSongs';
+import { VIDEO_GAME_PIANO_SONGS } from './videoGameSongs';
 
 interface CompactNote {
   note: string;
@@ -1460,6 +1461,7 @@ const CORE_SONGS: SongData[] = [
 export const BUILTIN_SONGS: SongData[] = [
   ...CLASSIC_PIANO_SONGS,
   ...CINEMATIC_PIANO_SONGS,
+  ...VIDEO_GAME_PIANO_SONGS,
   ...CORE_SONGS.map((s) => ({
     ...s,
     genre: s.genre ?? ('classical' as SongGenre),

@@ -23,6 +23,8 @@ export const StudioSettingsDrawer: React.FC = () => {
     setSettingsOpen,
     keyboardRange,
     setKeyboardRange,
+    fitToSong,
+    setFitToSong,
     showNoteLabels,
     setShowNoteLabels,
     showFingerNumbers,
@@ -100,8 +102,8 @@ export const StudioSettingsDrawer: React.FC = () => {
 
             <div>
               <label className="mb-1.5 block font-medium text-slate-300">Keyboard Range</label>
-              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#090c12] p-1">
-                {(['37', '61', '88'] as KeyboardRangeId[]).map((id) => (
+              <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-[#090c12] p-1">
+                {(['25', '37', '61', '88'] as KeyboardRangeId[]).map((id) => (
                   <button
                     key={id}
                     type="button"
@@ -119,6 +121,20 @@ export const StudioSettingsDrawer: React.FC = () => {
             </div>
 
             <div className="space-y-2.5 border-t border-white/[0.06] pt-3">
+              <label className="flex cursor-pointer items-center justify-between text-slate-200">
+                <span>
+                  <span className="block">Fit Keys to Song (Falling Notes)</span>
+                  <span className="block text-[10px] text-slate-400">
+                    Cuts piano width to only the notes played in the song
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={fitToSong}
+                  onChange={(e) => setFitToSong(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-400"
+                />
+              </label>
               <label className="flex cursor-pointer items-center justify-between text-slate-200">
                 <span>Note Names on Keys</span>
                 <input

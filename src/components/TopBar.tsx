@@ -63,9 +63,12 @@ export const TopBar: React.FC = () => {
     setNavCollapsed,
     zenMode,
     setZenMode,
+    isCompactLandscape,
     midiDevices,
     dailyProgress,
   } = usePiano();
+
+  const compactBar = zenMode || isCompactLandscape;
 
   const rank = getRankForXp(dailyProgress.totalXp);
   const currentHeader = MODE_HEADER[mode];
@@ -78,40 +81,40 @@ export const TopBar: React.FC = () => {
 
   return (
     <header
-      data-zen={zenMode ? 'true' : 'false'}
-      className={`relative z-30 flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.07] backdrop-blur-md transition-all duration-200 ${
-        zenMode
-          ? 'h-9 bg-[#0a0d14]/75 px-3 opacity-70 hover:opacity-100'
-          : 'h-14 bg-[#0a0d14]/90 px-4 sm:px-5'
+      data-zen={compactBar ? 'true' : 'false'}
+      className={`safe-top relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] backdrop-blur-md transition-all duration-200 ${
+        compactBar
+          ? 'min-h-9 bg-[#0a0d14]/75 px-2.5 py-1 opacity-75 hover:opacity-100'
+          : 'min-h-14 bg-[#0a0d14]/90 px-3 py-1.5 sm:px-5'
       }`}
     >
       {/* Left: Sidebar Toggle + Contextual Mode Heading */}
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
           onClick={() => setNavCollapsed(!navCollapsed)}
           aria-label={navCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           title={navCollapsed ? 'Expand left sidebar' : 'Collapse left sidebar'}
           className={`flex shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#121622] text-slate-300 transition-colors hover:border-emerald-400/40 hover:text-white ${
-            zenMode ? 'h-6 w-6' : 'h-8 w-8'
+            compactBar ? 'h-6 w-6' : 'h-8 w-8'
           }`}
         >
           {navCollapsed ? (
-            <PanelLeftOpen className={zenMode ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+            <PanelLeftOpen className={compactBar ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
           ) : (
-            <PanelLeftClose className={zenMode ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+            <PanelLeftClose className={compactBar ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
           )}
         </button>
 
         <div className="min-w-0 leading-tight">
           <h1
             className={`truncate font-semibold tracking-tight ${
-              zenMode ? 'text-xs text-slate-200' : 'text-sm text-white'
+              compactBar ? 'text-xs text-slate-200' : 'text-sm text-white'
             }`}
           >
             {currentHeader.title}
           </h1>
-          {!zenMode && (
+          {!compactBar && (
             <p className="hidden truncate text-[11px] text-slate-400 sm:block">
               {currentHeader.subtitle}
             </p>
@@ -134,8 +137,8 @@ export const TopBar: React.FC = () => {
           </button>
         )}
 
-        {/* Champagne Gold Streak & Level Pill (hidden in Zen Mode) */}
-        {!zenMode && (
+        {/* Champagne Gold Streak & Level Pill (hidden in Zen / Compact Landscape) */}
+        {!compactBar && (
           <button
             type="button"
             onClick={() => setMode('daily-guide')}
@@ -154,7 +157,7 @@ export const TopBar: React.FC = () => {
         )}
 
         {/* Connected USB MIDI Indicator (only when user opted in and a device is connected) */}
-        {midiDevices.length > 0 && !zenMode && (
+        {midiDevices.length > 0 && !compactBar && (
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
@@ -169,14 +172,14 @@ export const TopBar: React.FC = () => {
         {/* Digital Piano Mic & Live Pitch Pill */}
         <div
           className={`flex items-center gap-1 rounded-full border border-white/[0.09] bg-[#121622] ${
-            zenMode ? 'p-0.5' : 'p-1'
+            compactBar ? 'p-0.5' : 'p-1'
           }`}
         >
           <button
             type="button"
             onClick={() => (micRunning ? void stopMic() : void startMic())}
             className={`flex items-center gap-1.5 rounded-full font-semibold transition-all ${
-              zenMode ? 'px-2 py-0.5 text-[11px]' : 'px-3 py-1 text-xs'
+              compactBar ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs sm:px-3'
             } ${
               micRunning
                 ? 'mic-pulse bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/40'
@@ -189,11 +192,11 @@ export const TopBar: React.FC = () => {
             }
           >
             {micRunning ? (
-              <Mic className={`${zenMode ? 'h-3 w-3' : 'h-3.5 w-3.5'} text-amber-300`} />
+              <Mic className={`${compactBar ? 'h-3 w-3' : 'h-3.5 w-3.5'} text-amber-300`} />
             ) : (
-              <MicOff className={`${zenMode ? 'h-3 w-3' : 'h-3.5 w-3.5'} text-slate-400`} />
+              <MicOff className={`${compactBar ? 'h-3 w-3' : 'h-3.5 w-3.5'} text-slate-400`} />
             )}
-            {!zenMode && (
+            {!compactBar && (
               <span className="hidden sm:inline">{micRunning ? 'Listening' : 'Mic Off'}</span>
             )}
           </button>
@@ -242,26 +245,26 @@ export const TopBar: React.FC = () => {
                 ? 'Echo-Guard ON: App piano synth muted while mic listens (prevents speaker feedback)'
                 : 'Echo-Guard OFF: App synth plays aloud (recommended with headphones)'
             }
-            className={`rounded-full transition-colors ${zenMode ? 'p-1' : 'p-1.5'} ${
+            className={`rounded-full transition-colors ${compactBar ? 'p-1' : 'p-1.5'} ${
               echoGuard
                 ? 'text-emerald-400 hover:bg-white/[0.06]'
                 : 'text-slate-500 hover:bg-white/[0.06] hover:text-slate-300'
             }`}
           >
             {echoGuard ? (
-              <Shield className={zenMode ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+              <Shield className={compactBar ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
             ) : (
-              <ShieldOff className={zenMode ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+              <ShieldOff className={compactBar ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
             )}
           </button>
 
           {/* Calibrate Mic Button */}
-          {!zenMode && (
+          {!compactBar && (
             <button
               type="button"
               onClick={() => setCalibrationOpen(true)}
               title="Calibrate Digital Piano Microphone"
-              className="rounded-full px-2.5 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:bg-white/[0.07] hover:text-white"
+              className="rounded-full px-2 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:bg-white/[0.07] hover:text-white sm:px-2.5"
             >
               Tune
             </button>
@@ -273,7 +276,7 @@ export const TopBar: React.FC = () => {
           type="button"
           onClick={() => setSettingsOpen(!settingsOpen)}
           className={`flex items-center justify-center rounded-full border transition-colors ${
-            zenMode ? 'h-7 w-7' : 'h-9 w-9'
+            compactBar ? 'h-7 w-7' : 'h-9 w-9'
           } ${
             settingsOpen
               ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-300'
@@ -281,7 +284,7 @@ export const TopBar: React.FC = () => {
           }`}
           title="Keyboard & Studio Settings"
         >
-          <SlidersHorizontal className={zenMode ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+          <SlidersHorizontal className={compactBar ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
         </button>
       </div>
     </header>

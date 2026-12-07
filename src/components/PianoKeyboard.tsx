@@ -1,15 +1,26 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ChevronDown, ChevronUp, Keyboard } from 'lucide-react';
-import { getKeyLayout, KEYBOARD_RANGES, midiToNoteName, midiToPitchClass } from '../music/notes';
+import { pianoSynth } from '../audio/pianoSynth';
+import { getKeyLayout, midiToNoteName, midiToPitchClass } from '../music/notes';
 import { MIDI_TO_COMPUTER_KEY, usePiano } from '../store/PianoContext';
 
-function computePointerVelocity(e: React.PointerEvent, baseBias = 0): number {
+function computePointerVelocity(
+  e: React.PointerEvent,
+  rotatedStage: boolean,
+  baseBias = 0
+): number {
   const rect = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect();
   let vel = 0.78;
-  if (rect && rect.height > 8) {
-    // Top of key near felt rail = softer (0.50), bottom tip = stronger (0.94)
-    const ratio = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-    vel = 0.5 + ratio * 0.44;
+  if (rect) {
+    if (rotatedStage && rect.width > 8) {
+      // In 90° clockwise rotated stage, felt rail is at rect.right and key tip is at rect.left
+      const ratio = Math.max(0, Math.min(1, (rect.right - e.clientX) / rect.width));
+      vel = 0.5 + ratio * 0.44;
+    } else if (!rotatedStage && rect.height > 8) {
+      // Normal orientation: top near felt rail = softer (0.50), bottom tip = stronger (0.94)
+      const ratio = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      vel = 0.5 + ratio * 0.44;
+    }
   }
   const humanize = (Math.random() - 0.5) * 0.05;
   return Math.max(0.35, Math.min(0.98, vel + baseBias + humanize));
@@ -18,7 +29,7 @@ function computePointerVelocity(e: React.PointerEvent, baseBias = 0): number {
 export const PianoKeyboard: React.FC = () => {
   const {
     mode,
-    keyboardRange,
+    activeKeyRangeLabel,
     minMidi,
     maxMidi,
     activeNotes,
@@ -32,65 +43,131 @@ export const PianoKeyboard: React.FC = () => {
     sustainActive,
     sustainLatched,
     setSustainLatched,
+    isCompactLandscape,
+    rotatedStage,
     triggerNoteOn,
     triggerNoteOff,
   } = usePiano();
 
-  const pointerActiveMidiRef = useRef<number | null>(null);
+  // Multi-touch pointer map (pointerId -> active MIDI note) so iPhone/iPad chords work cleanly
+  const activePointersRef = useRef<Map<number, number>>(new Map());
 
   const layout = useMemo(() => getKeyLayout(minMidi, maxMidi), [minMidi, maxMidi]);
   const whiteKeys = useMemo(() => layout.filter((k) => !k.isBlack), [layout]);
   const blackKeys = useMemo(() => layout.filter((k) => k.isBlack), [layout]);
 
-  const handlePointerDown = (midi: number, e: React.PointerEvent) => {
+  const countPointersOnMidi = useCallback((midi: number): number => {
+    let count = 0;
+    for (const m of activePointersRef.current.values()) {
+      if (m === midi) count++;
+    }
+    return count;
+  }, []);
+
+  const releasePointer = useCallback(
+    (pointerId: number) => {
+      const midi = activePointersRef.current.get(pointerId);
+      if (midi === undefined) return;
+      activePointersRef.current.delete(pointerId);
+      if (countPointersOnMidi(midi) === 0) {
+        triggerNoteOff(midi, 'pointer');
+      }
+    },
+    [countPointersOnMidi, triggerNoteOff]
+  );
+
+  const releaseAllPointers = useCallback(() => {
+    const midis = new Set(activePointersRef.current.values());
+    activePointersRef.current.clear();
+    for (const midi of midis) {
+      triggerNoteOff(midi, 'pointer');
+    }
+  }, [triggerNoteOff]);
+
+  useEffect(() => {
+    window.addEventListener('blur', releaseAllPointers);
+    return () => {
+      window.removeEventListener('blur', releaseAllPointers);
+      releaseAllPointers();
+    };
+  }, [releaseAllPointers]);
+
+  const handleKeyPointerDown = (midi: number, e: React.PointerEvent) => {
     e.preventDefault();
-    pointerActiveMidiRef.current = midi;
-    triggerNoteOn(midi, computePointerVelocity(e), 'pointer');
+    pianoSynth.unlockAudio();
+
+    const prevMidi = activePointersRef.current.get(e.pointerId);
+    if (prevMidi === midi) return;
+    if (prevMidi !== undefined) {
+      releasePointer(e.pointerId);
+    }
+
+    activePointersRef.current.set(e.pointerId, midi);
+    triggerNoteOn(midi, computePointerVelocity(e, rotatedStage), 'pointer');
   };
 
-  const handlePointerEnter = (midi: number, e: React.PointerEvent) => {
-    if (e.buttons !== 1) return;
-    if (pointerActiveMidiRef.current !== null && pointerActiveMidiRef.current !== midi) {
-      triggerNoteOff(pointerActiveMidiRef.current, 'pointer');
-      pointerActiveMidiRef.current = midi;
-      triggerNoteOn(midi, computePointerVelocity(e, -0.04), 'pointer');
+  // Supports touch glissandos (finger sliding across keys) + multi-touch chords
+  const handleContainerPointerMove = (e: React.PointerEvent) => {
+    if (!activePointersRef.current.has(e.pointerId)) return;
+    if (typeof document.elementFromPoint !== 'function') return;
+
+    const hitEl = document.elementFromPoint(e.clientX, e.clientY);
+    const keyBtn = hitEl?.closest?.('[data-midi]') as HTMLElement | null;
+    if (!keyBtn) return;
+
+    const nextMidi = Number(keyBtn.getAttribute('data-midi'));
+    if (!Number.isInteger(nextMidi)) return;
+
+    const currentMidi = activePointersRef.current.get(e.pointerId);
+    if (currentMidi !== undefined && currentMidi !== nextMidi) {
+      releasePointer(e.pointerId);
+      activePointersRef.current.set(e.pointerId, nextMidi);
+      triggerNoteOn(nextMidi, computePointerVelocity(e, rotatedStage, -0.04), 'pointer');
     }
   };
 
-  const handlePointerUpOrLeave = () => {
-    if (pointerActiveMidiRef.current !== null) {
-      triggerNoteOff(pointerActiveMidiRef.current, 'pointer');
-      pointerActiveMidiRef.current = null;
+  // Fallback for desktop mouse drag across keys
+  const handleKeyPointerEnter = (midi: number, e: React.PointerEvent) => {
+    if (e.pointerType !== 'mouse' || e.buttons !== 1) return;
+    const currentMidi = activePointersRef.current.get(e.pointerId);
+    if (currentMidi !== undefined && currentMidi !== midi) {
+      releasePointer(e.pointerId);
+      activePointersRef.current.set(e.pointerId, midi);
+      triggerNoteOn(midi, computePointerVelocity(e, rotatedStage, -0.04), 'pointer');
     }
   };
 
-  const compactLabels = whiteKeys.length > 42; // 88-key compact sizing
+  const handlePointerEnd = (e: React.PointerEvent) => {
+    releasePointer(e.pointerId);
+  };
+
+  const compactLabels = whiteKeys.length > 38;
   const activeNotesLabel =
     activeMidiList.length > 0
       ? activeMidiList.slice(0, 4).map((m) => midiToNoteName(m)).join(' · ')
       : null;
 
-  if (keyboardCollapsed) {
+  if (keyboardCollapsed && !rotatedStage) {
     return (
       <div
         role="region"
         aria-label="Interactive Piano Keyboard"
-        className="flex h-10 w-full shrink-0 items-center justify-between border-t border-white/[0.08] bg-[#0c0f17] px-4 text-xs"
+        className="safe-bottom flex min-h-10 w-full shrink-0 items-center justify-between border-t border-white/[0.08] bg-[#0c0f17] px-3 py-1.5 text-xs sm:px-4"
       >
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/12 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-400/12 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
             <Keyboard className="h-3 w-3" />
             Piano Docked
           </span>
-          <span className="text-[11px] text-slate-400">
-            {KEYBOARD_RANGES[keyboardRange].shortLabel}
-            {activeNotesLabel ? ` · Playing ${activeNotesLabel}` : ' · Expand anytime to play on screen'}
+          <span className="truncate text-[11px] text-slate-400">
+            {activeKeyRangeLabel}
+            {activeNotesLabel ? ` · Playing ${activeNotesLabel}` : ' · Expand anytime to play'}
           </span>
         </div>
         <button
           type="button"
           onClick={() => setKeyboardCollapsed(false)}
-          className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition-colors hover:border-emerald-400/40 hover:text-white"
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition-colors hover:border-emerald-400/40 hover:text-white"
         >
           Show Piano
           <ChevronUp className="h-3.5 w-3.5" />
@@ -99,14 +176,27 @@ export const PianoKeyboard: React.FC = () => {
     );
   }
 
-  const showHideTab = mode === 'daily-guide' || mode === 'progress';
-  const showSustainTab = mode !== 'falling-notes';
+  const showHideTab = (mode === 'daily-guide' || mode === 'progress') && !rotatedStage;
+  const showSustainTab = mode !== 'falling-notes' && !rotatedStage;
+
+  // Responsive keyboard height: generous touch targets in portrait, balanced 38% in mobile landscape / rotated stage
+  const keyboardHeightClass = rotatedStage
+    ? 'h-[38%] min-h-[108px] max-h-[164px]'
+    : isCompactLandscape
+      ? 'h-[38dvh] min-h-[104px] max-h-[150px]'
+      : 'h-36 sm:h-40';
 
   return (
     <div
-      className="relative flex h-36 w-full shrink-0 flex-col select-none bg-[#080a0f] shadow-[0_-6px_28px_rgba(0,0,0,0.6)] sm:h-40"
-      onPointerUp={handlePointerUpOrLeave}
-      onPointerLeave={handlePointerUpOrLeave}
+      className={`relative flex w-full shrink-0 flex-col select-none touch-none bg-[#080a0f] shadow-[0_-6px_28px_rgba(0,0,0,0.6)] ${keyboardHeightClass} ${
+        !rotatedStage ? 'safe-bottom' : ''
+      }`}
+      onPointerMove={handleContainerPointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onPointerLeave={(e) => {
+        if (e.pointerType === 'mouse') releasePointer(e.pointerId);
+      }}
       role="region"
       aria-label="Interactive Piano Keyboard"
     >
@@ -154,7 +244,7 @@ export const PianoKeyboard: React.FC = () => {
         }`}
       />
 
-      <div className="relative min-h-0 flex-1 w-full">
+      <div className="relative min-h-0 flex-1 w-full touch-none">
         {/* White Keys */}
         {whiteKeys.map((key) => {
           const active = activeNotes.get(key.midi);
@@ -188,13 +278,13 @@ export const PianoKeyboard: React.FC = () => {
               key={key.midi}
               type="button"
               data-midi={key.midi}
-              onPointerDown={(e) => handlePointerDown(key.midi, e)}
-              onPointerEnter={(e) => handlePointerEnter(key.midi, e)}
+              onPointerDown={(e) => handleKeyPointerDown(key.midi, e)}
+              onPointerEnter={(e) => handleKeyPointerEnter(key.midi, e)}
               style={{
                 left: `${key.x * 100}%`,
                 width: `${key.width * 100}%`,
               }}
-              className={`absolute top-0 bottom-0 flex flex-col items-center justify-end rounded-b-md border-r border-slate-400/70 pb-1.5 transition-colors duration-75 ${bgClass} ${
+              className={`absolute top-0 bottom-0 flex touch-none flex-col items-center justify-end rounded-b-md border-r border-slate-400/70 pb-1.5 transition-colors duration-75 ${bgClass} ${
                 hint?.waiting ? 'ring-2 ring-inset ring-amber-400' : ''
               }`}
             >
@@ -278,13 +368,13 @@ export const PianoKeyboard: React.FC = () => {
               key={key.midi}
               type="button"
               data-midi={key.midi}
-              onPointerDown={(e) => handlePointerDown(key.midi, e)}
-              onPointerEnter={(e) => handlePointerEnter(key.midi, e)}
+              onPointerDown={(e) => handleKeyPointerDown(key.midi, e)}
+              onPointerEnter={(e) => handleKeyPointerEnter(key.midi, e)}
               style={{
                 left: `${key.x * 100}%`,
                 width: `${key.width * 100}%`,
               }}
-              className={`absolute top-0 z-10 flex h-[62%] flex-col items-center justify-end rounded-b-md border-x border-b border-slate-950 pb-1.5 shadow-[0_5px_10px_rgba(0,0,0,0.65)] transition-colors duration-75 ${bgClass} ${
+              className={`absolute top-0 z-10 flex h-[62%] touch-none flex-col items-center justify-end rounded-b-md border-x border-b border-slate-950 pb-1.5 shadow-[0_5px_10px_rgba(0,0,0,0.65)] transition-colors duration-75 ${bgClass} ${
                 hint?.waiting ? 'ring-2 ring-amber-300' : ''
               }`}
             >

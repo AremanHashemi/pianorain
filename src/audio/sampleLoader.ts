@@ -164,14 +164,31 @@ export class PianoSampleBank {
       SALAMANDER_SAMPLE_MAP.filter((s) => s.priority === 3),
     ];
 
+    const decodeAudioSafe = (arrayBuf: ArrayBuffer): Promise<AudioBuffer> => {
+      return new Promise((resolve, reject) => {
+        try {
+          const maybePromise = ctx.decodeAudioData(
+            arrayBuf.slice(0),
+            (decoded) => resolve(decoded),
+            (err) => reject(err)
+          );
+          if (maybePromise && typeof maybePromise.then === 'function') {
+            maybePromise.then(resolve, reject);
+          }
+        } catch (err) {
+          reject(err);
+        }
+      });
+    };
+
     const loadOne = async (def: SampleDefinition): Promise<void> => {
       if (this.buffers.has(def.midi)) return;
       try {
-        const res = await fetch(`${baseUrl}${def.file}`);
+        const res = await fetch(`${baseUrl}${def.file}`, { credentials: 'same-origin' });
         if (!res.ok) return;
         const arrayBuf = await res.arrayBuffer();
         if (arrayBuf.byteLength < 1024) return;
-        const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+        const decoded = await decodeAudioSafe(arrayBuf);
         this.buffers.set(def.midi, decoded);
         this.emit();
       } catch {

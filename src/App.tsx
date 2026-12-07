@@ -17,14 +17,24 @@ import { AuthProvider } from './store/AuthContext';
 import { PianoProvider, usePiano } from './store/PianoContext';
 
 const StudioWorkspace: React.FC = () => {
-  const { mode } = usePiano();
+  const { mode, rotatedStage, isCompactLandscape } = usePiano();
+  const inRotatedPlay = rotatedStage && mode === 'falling-notes';
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#080a0f] text-slate-100">
-      <StudioNavRail />
+    <div
+      data-rotated-stage={inRotatedPlay ? 'true' : undefined}
+      className={
+        inRotatedPlay
+          ? 'rotated-play-stage flex overflow-hidden text-slate-100'
+          : `flex h-[100dvh] w-full overflow-hidden bg-[#080a0f] text-slate-100 ${
+              isCompactLandscape ? 'safe-x' : ''
+            }`
+      }
+    >
+      {!inRotatedPlay && <StudioNavRail />}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <TopBar />
-        <ActiveLessonBanner />
+        {!inRotatedPlay && <TopBar />}
+        {!inRotatedPlay && <ActiveLessonBanner />}
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {mode === 'daily-guide' && <DailyGuideMode />}
           {mode === 'falling-notes' && <FallingNotesMode />}

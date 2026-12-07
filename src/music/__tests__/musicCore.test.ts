@@ -115,16 +115,26 @@ describe('music/midiParser & songLibrary', () => {
   });
 
   it('provides valid full-length built-in songs with clean timing, range, and both-hand parts', () => {
-    expect(BUILTIN_SONGS.length).toBeGreaterThanOrEqual(38);
+    expect(BUILTIN_SONGS.length).toBeGreaterThanOrEqual(46);
     const classics = BUILTIN_SONGS.filter((s) => s.genre === 'classic-rock');
     const cinematicSongs = BUILTIN_SONGS.filter((s) => s.genre === 'cinematic');
+    const videoGameSongs = BUILTIN_SONGS.filter((s) => s.genre === 'video-game');
     const popSongs = BUILTIN_SONGS.filter((s) => s.genre === 'pop');
     expect(classics.length).toBeGreaterThanOrEqual(9);
     expect(cinematicSongs.length).toBeGreaterThanOrEqual(8);
+    expect(videoGameSongs.length).toBeGreaterThanOrEqual(8);
     expect(popSongs.length).toBeGreaterThanOrEqual(9);
     expect(BUILTIN_SONGS.some((s) => s.id === 'classic-piano-man')).toBe(true);
     expect(BUILTIN_SONGS.some((s) => s.id === 'cinematic-interstellar')).toBe(true);
     expect(BUILTIN_SONGS.some((s) => s.id === 'cinematic-river-flows-in-you')).toBe(true);
+    expect(BUILTIN_SONGS.some((s) => s.id === 'vgm-zeldas-lullaby')).toBe(true);
+    expect(BUILTIN_SONGS.some((s) => s.id === 'vgm-song-of-storms')).toBe(true);
+    expect(BUILTIN_SONGS.some((s) => s.id === 'vgm-zelda-overworld')).toBe(true);
+    expect(BUILTIN_SONGS.some((s) => s.id === 'vgm-minecraft-sweden')).toBe(true);
+    expect(BUILTIN_SONGS.some((s) => s.id === 'vgm-super-mario-overworld')).toBe(true);
+    expect(BUILTIN_SONGS.some((s) => s.id === 'vgm-to-zanarkand')).toBe(true);
+    expect(BUILTIN_SONGS.some((s) => s.id === 'vgm-megalovania')).toBe(true);
+    expect(BUILTIN_SONGS.some((s) => s.id === 'vgm-dearly-beloved')).toBe(true);
 
     for (const song of BUILTIN_SONGS) {
       expect(song.notes.length, `${song.id} note count`).toBeGreaterThanOrEqual(60);

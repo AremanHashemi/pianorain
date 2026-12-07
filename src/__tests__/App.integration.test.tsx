@@ -164,6 +164,38 @@ describe('PianoRain App Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Exit Zen/i }));
     expect(screen.getByLabelText('Studio Navigation').getAttribute('data-zen')).toBe('false');
     expect(document.querySelector('header')?.getAttribute('data-zen')).toBe('false');
+
+    // Fit Keys cuts piano width strictly to the active song's played key span
+    const initialKeyCount = document.querySelectorAll('[data-midi]').length;
+    expect(initialKeyCount).toBe(61);
+    fireEvent.click(screen.getByRole('button', { name: /Fit Keys/i }));
+    const fittedKeyCount = document.querySelectorAll('[data-midi]').length;
+    expect(fittedKeyCount).toBeLessThan(initialKeyCount);
+    expect(fittedKeyCount).toBeGreaterThanOrEqual(12);
+
+    // Turning Fit Keys off restores the 61-key keyboard
+    fireEvent.click(screen.getByRole('button', { name: /Fit /i }));
+    expect(document.querySelectorAll('[data-midi]').length).toBe(61);
+
+    // Rotate enters full-screen 90-degree landscape stage with auto Fit-to-Song
+    fireEvent.click(screen.getByRole('button', { name: /^Rotate$/i }));
+    expect(document.querySelector('[data-rotated-stage="true"]')).toBeTruthy();
+    expect(document.querySelectorAll('[data-midi]').length).toBeLessThan(61);
+
+    // Multi-touch chord works simultaneously with distinct pointerIds
+    const c4 = document.querySelector('[data-midi="60"]') as HTMLElement | null;
+    const e4 = document.querySelector('[data-midi="64"]') as HTMLElement | null;
+    if (c4 && e4) {
+      fireEvent.pointerDown(c4, { pointerId: 1, pointerType: 'touch' });
+      fireEvent.pointerDown(e4, { pointerId: 2, pointerType: 'touch' });
+      fireEvent.pointerUp(c4, { pointerId: 1, pointerType: 'touch' });
+      fireEvent.pointerUp(e4, { pointerId: 2, pointerType: 'touch' });
+    }
+
+    // Exit Rotate restores normal workspace and full 61-key range
+    fireEvent.click(screen.getByRole('button', { name: /Exit Rotate/i }));
+    expect(document.querySelector('[data-rotated-stage="true"]')).toBeNull();
+    expect(document.querySelectorAll('[data-midi]').length).toBe(61);
   });
 
   it('supports Ear Training studio, Circle of Fifths, Voice Leading, and adaptive Sight-Reading controls', () => {

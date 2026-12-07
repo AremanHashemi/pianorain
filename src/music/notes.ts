@@ -3,7 +3,7 @@ export const FLAT_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A',
 
 export const BLACK_KEY_PITCH_CLASSES = new Set([1, 3, 6, 8, 10]);
 
-export type KeyboardRangeId = '37' | '61' | '88';
+export type KeyboardRangeId = '25' | '37' | '61' | '88';
 
 export interface KeyboardRangeConfig {
   id: KeyboardRangeId;
@@ -13,7 +13,16 @@ export interface KeyboardRangeConfig {
   maxMidi: number;
 }
 
+export interface FittedKeyRange {
+  minMidi: number;
+  maxMidi: number;
+  whiteKeyCount: number;
+  totalKeyCount: number;
+  label: string;
+}
+
 export const KEYBOARD_RANGES: Record<KeyboardRangeId, KeyboardRangeConfig> = {
+  '25': { id: '25', label: '25 Keys (C3–C5)', shortLabel: '25 Keys', minMidi: 48, maxMidi: 72 },
   '37': { id: '37', label: '37 Keys (C3–C6)', shortLabel: '37 Keys', minMidi: 48, maxMidi: 84 },
   '61': { id: '61', label: '61 Keys (C2–C7)', shortLabel: '61 Keys', minMidi: 36, maxMidi: 96 },
   '88': { id: '88', label: '88 Keys (A0–C8)', shortLabel: '88 Keys', minMidi: 21, maxMidi: 108 },
@@ -136,6 +145,80 @@ export function getKeyLayout(minMidi: number, maxMidi: number): KeyGeometry[] {
   }
 
   return keys;
+}
+
+function stepWhiteKeyDown(midi: number): number {
+  let m = Math.max(21, midi - 1);
+  while (m > 21 && isBlackKey(m)) m--;
+  return m;
+}
+
+function stepWhiteKeyUp(midi: number): number {
+  let m = Math.min(108, midi + 1);
+  while (m < 108 && isBlackKey(m)) m++;
+  return m;
+}
+
+/**
+ * Computes the tightest playable white-key-bounded keyboard span covering all notes
+ * played in a song (optionally filtered to one hand). Used by "Fit Keys" and mobile Rotate mode.
+ */
+export function computeSongKeyboardRange(
+  notes: ReadonlyArray<{ midi: number; hand?: 'left' | 'right' }>,
+  handFilter: 'both' | 'right' | 'left' = 'both',
+  options?: { padWhiteKeys?: number; minSemitones?: number }
+): FittedKeyRange | null {
+  if (!notes || notes.length === 0) return null;
+
+  const filtered =
+    handFilter === 'both'
+      ? notes
+      : notes.filter((n) => (n.hand ?? 'right') === handFilter);
+  const pool = filtered.length > 0 ? filtered : notes;
+
+  let minMidi = 108;
+  let maxMidi = 21;
+  for (const n of pool) {
+    const clamped = Math.max(21, Math.min(108, Math.round(n.midi)));
+    if (clamped < minMidi) minMidi = clamped;
+    if (clamped > maxMidi) maxMidi = clamped;
+  }
+
+  // Always snap boundaries outward to white keys so edge keys never clip
+  while (minMidi > 21 && isBlackKey(minMidi)) minMidi--;
+  while (maxMidi < 108 && isBlackKey(maxMidi)) maxMidi++;
+
+  const padWhiteKeys = Math.max(0, options?.padWhiteKeys ?? 1);
+  for (let i = 0; i < padWhiteKeys; i++) {
+    minMidi = stepWhiteKeyDown(minMidi);
+    maxMidi = stepWhiteKeyUp(maxMidi);
+  }
+
+  const minSemitones = Math.max(7, options?.minSemitones ?? 14);
+  let expandLow = true;
+  while (maxMidi - minMidi < minSemitones && (minMidi > 21 || maxMidi < 108)) {
+    if (expandLow && minMidi > 21) {
+      minMidi = stepWhiteKeyDown(minMidi);
+    } else if (maxMidi < 108) {
+      maxMidi = stepWhiteKeyUp(maxMidi);
+    } else {
+      minMidi = stepWhiteKeyDown(minMidi);
+    }
+    expandLow = !expandLow;
+  }
+
+  let whiteKeyCount = 0;
+  for (let m = minMidi; m <= maxMidi; m++) {
+    if (!isBlackKey(m)) whiteKeyCount++;
+  }
+
+  return {
+    minMidi,
+    maxMidi,
+    whiteKeyCount,
+    totalKeyCount: maxMidi - minMidi + 1,
+    label: `${midiToNoteName(minMidi)}–${midiToNoteName(maxMidi)}`,
+  };
 }
 
 export type KeySignatureId = 'C' | 'G' | 'D' | 'A' | 'F' | 'Bb' | 'Eb';

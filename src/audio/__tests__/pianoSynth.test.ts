@@ -291,4 +291,21 @@ describe('PianoSynthEngine', () => {
     // Remaining arpeggio timers were cancelled cleanly
     expect(mockAudio.oscillators.length).toBe(countAfterFirst);
   });
+
+  it('recovers from suspended or iOS interrupted AudioContext states on unlock and noteOn', async () => {
+    mockAudio.ctx.state = 'interrupted' as AudioContextState;
+    mockAudio.ctx.resume = vi.fn().mockImplementation(() => {
+      mockAudio.ctx.state = 'running';
+      return Promise.resolve();
+    });
+
+    const engine = new PianoSynthEngine();
+    engine.setPreset('studio-synth');
+    engine.noteOn(60, 0.8);
+
+    expect(mockAudio.ctx.resume).toHaveBeenCalled();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockAudio.oscillators.length).toBeGreaterThan(0);
+  });
 });

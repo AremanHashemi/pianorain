@@ -130,4 +130,29 @@ describe('FallingNotesMode Wait Mode highlight cleanup', () => {
     expect(screen.queryByText(/Waiting for:/i)).toBeNull();
     expect(c3Key.className).not.toContain('ring-amber-400');
   });
+
+  it('does not highlight keys before the falling note hits the keyboard, then lights up on contact', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Falling Notes/i }));
+    fireEvent.click(screen.getAllByText(/Piano Man \(Waltz Accompaniment\)/i)[1]);
+    fireEvent.click(screen.getByRole('button', { name: /^Listen$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Play$/i }));
+
+    const c3Key = document.querySelector('[data-midi="48"]') as HTMLButtonElement;
+    expect(c3Key).toBeTruthy();
+
+    // Advance from -1.2s to roughly -0.18s (30 frames * 40ms * 0.85 = 1.02s -> t = -0.18s):
+    // Previously, the 0.45s lookahead lit C3 up early; now it must stay unlit until t >= 0.
+    act(() => {
+      stepFrames(30, 40);
+    });
+    expect(c3Key.className).not.toContain('from-indigo-100');
+
+    // Advance past t = 0 so C3's falling bar contacts the keyboard hit line
+    act(() => {
+      stepFrames(8, 40);
+    });
+    expect(c3Key.className).toContain('from-indigo-100');
+  });
 });

@@ -4,6 +4,7 @@ import { midiInputEngine, type MidiNoteCallbackEvent } from '../audio/midiInput'
 import type { PianoPresetId } from '../audio/pianoPresets';
 import { pianoSynth } from '../audio/pianoSynth';
 import type { SampleLoadStatus } from '../audio/sampleLoader';
+import { useMobileViewport } from '../hooks/useMobileViewport';
 import { reviewSrsCard } from '../learning/srsEngine';
 import {
   computeUpdatedStreak,
@@ -14,7 +15,7 @@ import {
   type LessonLaunchPreset,
 } from '../music/curriculum';
 import type { SongData } from '../music/midiParser';
-import { KEYBOARD_RANGES, type KeyboardRangeId } from '../music/notes';
+import { KEYBOARD_RANGES, type FittedKeyRange, type KeyboardRangeId } from '../music/notes';
 import type { ScaleType } from '../music/scales';
 import { BUILTIN_SONGS } from '../music/songLibrary';
 import {
@@ -170,6 +171,11 @@ interface PianoContextValue {
   // Keyboard UI (device-local)
   keyboardRange: KeyboardRangeId;
   setKeyboardRange: (r: KeyboardRangeId) => void;
+  fitToSong: boolean;
+  setFitToSong: (v: boolean) => void;
+  songKeyRangeOverride: FittedKeyRange | null;
+  setSongKeyRangeOverride: (range: FittedKeyRange | null) => void;
+  activeKeyRangeLabel: string;
   minMidi: number;
   maxMidi: number;
   showNoteLabels: boolean;
@@ -219,6 +225,11 @@ interface PianoContextValue {
   setNavCollapsed: (collapsed: boolean) => void;
   zenMode: boolean;
   setZenMode: (zen: boolean) => void;
+  isMobile: boolean;
+  isLandscape: boolean;
+  isCompactLandscape: boolean;
+  rotatedStage: boolean;
+  setRotatedStage: (rotated: boolean) => void;
 
   // Songs & Progress (account-scoped)
   allSongs: SongData[];
@@ -270,6 +281,7 @@ const PianoContext = createContext<PianoContextValue | null>(null);
 
 export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, activeStorageKey, setSyncState } = useAuth();
+  const { isMobile, isLandscape, isCompactLandscape } = useMobileViewport();
 
   const [deviceSettings, setDeviceSettings] = useState<DeviceSettings>(() => loadDeviceSettings());
   const [progress, setProgress] = useState<AccountProgressState>(() =>
@@ -298,8 +310,13 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [calibrationOpen, setCalibrationOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [keyboardCollapsed, setKeyboardCollapsed] = useState(false);
-  const [navCollapsed, setNavCollapsed] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
   const [zenMode, setZenMode] = useState(false);
+  const [fitToSong, setFitToSong] = useState(false);
+  const [songKeyRangeOverride, setSongKeyRangeOverride] = useState<FittedKeyRange | null>(null);
+  const [rotatedStage, setRotatedStage] = useState(false);
   const [sustainLatched, setSustainLatchedState] = useState(false);
   const [sustainActive, setSustainActive] = useState(false);
   const [sampleInfo, setSampleInfo] = useState(() => pianoSynth.getSampleStatus());
@@ -497,6 +514,11 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   ]);
 
   // Subscribe to concert grand sample bank loading progress
+  // Install mobile/desktop user-gesture audio unlock listeners (handles iOS Safari Silent Switch & interrupted state)
+  useEffect(() => {
+    return pianoSynth.installUnlockListeners();
+  }, []);
+
   useEffect(() => {
     return pianoSynth.subscribeSampleStatus((status, loadedCount, totalCount) => {
       setSampleInfo({ status, loadedCount, totalCount });
@@ -1222,12 +1244,41 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setActiveLessonSession(null);
   }, []);
 
+  // Reset CSS-rotated stage automatically if leaving Falling Notes or physically rotating phone sideways
+  useEffect(() => {
+    if (mode !== 'falling-notes' && rotatedStage) {
+      setRotatedStage(false);
+    }
+  }, [mode, rotatedStage]);
+
+  useEffect(() => {
+    if (isCompactLandscape && rotatedStage) {
+      setRotatedStage(false);
+    }
+  }, [isCompactLandscape, rotatedStage]);
+
+  // Auto-collapse nav drawer when transitioning into mobile viewport
+  const prevIsMobileRef = useRef(isMobile);
+  useEffect(() => {
+    if (isMobile && !prevIsMobileRef.current) {
+      setNavCollapsed(true);
+    }
+    prevIsMobileRef.current = isMobile;
+  }, [isMobile]);
+
   const activeMidiList = useMemo(
     () => Array.from(activeNotes.keys()).sort((a, b) => a - b),
     [activeNotes]
   );
 
   const rangeCfg = KEYBOARD_RANGES[deviceSettings.keyboardRange];
+  const usingFittedRange =
+    mode === 'falling-notes' && fitToSong && songKeyRangeOverride !== null;
+  const effectiveMinMidi = usingFittedRange ? songKeyRangeOverride.minMidi : rangeCfg.minMidi;
+  const effectiveMaxMidi = usingFittedRange ? songKeyRangeOverride.maxMidi : rangeCfg.maxMidi;
+  const activeKeyRangeLabel = usingFittedRange
+    ? `Fit · ${songKeyRangeOverride.label}`
+    : rangeCfg.shortLabel;
 
   const value: PianoContextValue = {
     mode,
@@ -1239,8 +1290,13 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     subscribeNoteEvents,
     keyboardRange: deviceSettings.keyboardRange,
     setKeyboardRange: (r) => setDeviceSettings((d) => ({ ...d, keyboardRange: r })),
-    minMidi: rangeCfg.minMidi,
-    maxMidi: rangeCfg.maxMidi,
+    fitToSong,
+    setFitToSong,
+    songKeyRangeOverride,
+    setSongKeyRangeOverride,
+    activeKeyRangeLabel,
+    minMidi: effectiveMinMidi,
+    maxMidi: effectiveMaxMidi,
     showNoteLabels: deviceSettings.showNoteLabels,
     setShowNoteLabels: (v) => setDeviceSettings((d) => ({ ...d, showNoteLabels: v })),
     showFingerNumbers: deviceSettings.showFingerNumbers,
@@ -1286,6 +1342,11 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setNavCollapsed,
     zenMode,
     setZenMode,
+    isMobile,
+    isLandscape,
+    isCompactLandscape,
+    rotatedStage,
+    setRotatedStage,
     allSongs,
     selectedSongId,
     setSelectedSongId,

@@ -33,7 +33,7 @@ const MAX_MAP_ENTRIES = 500;
 const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const SAFE_CUSTOM_SONG_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const VALID_DIFFICULTIES = new Set<SongDifficulty>(['beginner', 'early', 'intermediate', 'advanced']);
-const VALID_GENRES = new Set<SongGenre>(['classic-rock', 'pop', 'classical', 'traditional', 'custom']);
+const VALID_GENRES = new Set<SongGenre>(['classic-rock', 'cinematic', 'video-game', 'pop', 'classical', 'traditional', 'custom']);
 const VALID_SESSION_MODES = new Set([
   'daily-guide',
   'falling-notes',
@@ -292,9 +292,13 @@ export function computeStreakFromDates(
 export function sanitizeDeviceSettings(raw: unknown): DeviceSettings {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_DEVICE_SETTINGS };
   const obj = raw as Partial<DeviceSettings>;
-  const range = obj.keyboardRange === '37' || obj.keyboardRange === '61' || obj.keyboardRange === '88'
-    ? obj.keyboardRange
-    : DEFAULT_DEVICE_SETTINGS.keyboardRange;
+  const range =
+    obj.keyboardRange === '25' ||
+    obj.keyboardRange === '37' ||
+    obj.keyboardRange === '61' ||
+    obj.keyboardRange === '88'
+      ? obj.keyboardRange
+      : DEFAULT_DEVICE_SETTINGS.keyboardRange;
 
   return {
     keyboardRange: range,

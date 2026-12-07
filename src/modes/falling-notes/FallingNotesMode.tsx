@@ -13,6 +13,8 @@ import {
   Play,
   Repeat,
   RotateCcw,
+  RotateCw,
+  Shrink,
   Trash2,
   TrendingUp,
   Trophy,
@@ -20,7 +22,7 @@ import {
 } from 'lucide-react';
 import { pianoSynth } from '../../audio/pianoSynth';
 import type { SongDifficulty, SongNote } from '../../music/midiParser';
-import { midiToNoteName } from '../../music/notes';
+import { computeSongKeyboardRange, midiToNoteName } from '../../music/notes';
 import {
   analyzeSongChords,
   computeNextLadderTempo,
@@ -73,6 +75,13 @@ export const FallingNotesMode: React.FC = () => {
     completeLessonStep,
     zenMode,
     setZenMode,
+    fitToSong,
+    setFitToSong,
+    setSongKeyRangeOverride,
+    isMobile,
+    isCompactLandscape,
+    rotatedStage,
+    setRotatedStage,
   } = usePiano();
 
   const song = useMemo(
@@ -80,7 +89,7 @@ export const FallingNotesMode: React.FC = () => {
     [allSongs, selectedSongId]
   );
 
-  const [libraryOpen, setLibraryOpen] = useState(true);
+  const [libraryOpen, setLibraryOpen] = useState(() => !isMobile);
   const [difficultyFilter, setDifficultyFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [practiceStyle, setPracticeStyle] = useState<PracticeStyle>('wait');
@@ -118,6 +127,68 @@ export const FallingNotesMode: React.FC = () => {
   const activeNotesRef = useRef(activeNotes);
   activeNotesRef.current = activeNotes;
   tempoScaleRef.current = tempoScale;
+
+  // Compute exact played-key span for "Fit Keys" and mobile Rotate Play Mode
+  const fittedSongRange = useMemo(
+    () => computeSongKeyboardRange(song.notes, handFilter, { padWhiteKeys: 1, minSemitones: 14 }),
+    [song.notes, handFilter]
+  );
+
+  useEffect(() => {
+    setSongKeyRangeOverride(fittedSongRange);
+    return () => {
+      setSongKeyRangeOverride(null);
+    };
+  }, [fittedSongRange, setSongKeyRangeOverride]);
+
+  // Auto-enable Fit-to-Song when phone physically rotates sideways (restoring prior choice on exit)
+  const prevFitBeforeLandscapeRef = useRef<boolean | null>(null);
+  const fitToSongRef = useRef(fitToSong);
+  fitToSongRef.current = fitToSong;
+
+  useEffect(() => {
+    if (isCompactLandscape) {
+      if (prevFitBeforeLandscapeRef.current === null) {
+        prevFitBeforeLandscapeRef.current = fitToSongRef.current;
+      }
+      setFitToSong(true);
+      setLibraryOpen(false);
+    } else if (prevFitBeforeLandscapeRef.current !== null) {
+      setFitToSong(prevFitBeforeLandscapeRef.current);
+      prevFitBeforeLandscapeRef.current = null;
+    }
+  }, [isCompactLandscape, setFitToSong]);
+
+  const prevFitBeforeRotateRef = useRef<boolean | null>(null);
+  const toggleRotatedStage = useCallback(() => {
+    const next = !rotatedStage;
+    if (next) {
+      prevFitBeforeRotateRef.current = fitToSongRef.current;
+      setFitToSong(true);
+      setLibraryOpen(false);
+      // Try native landscape orientation lock when supported (Android Chrome / PWA);
+      // on iOS Safari the CSS 90-degree stage handles rotation immediately even with Portrait Lock ON.
+      try {
+        const orientation = screen.orientation as ScreenOrientation & {
+          lock?: (o: string) => Promise<void>;
+        };
+        void orientation?.lock?.('landscape')?.catch(() => undefined);
+      } catch {
+        // iOS Safari fallback is automatic via rotatedStage CSS
+      }
+    } else {
+      if (prevFitBeforeRotateRef.current !== null) {
+        setFitToSong(prevFitBeforeRotateRef.current);
+        prevFitBeforeRotateRef.current = null;
+      }
+      try {
+        screen.orientation?.unlock?.();
+      } catch {
+        // ignore
+      }
+    }
+    setRotatedStage(next);
+  }, [rotatedStage, setFitToSong, setRotatedStage]);
   tempoLadderRef.current = tempoLadder;
   practiceStyleRef.current = practiceStyle;
   handFilterRef.current = handFilter;
@@ -181,40 +252,60 @@ export const FallingNotesMode: React.FC = () => {
     setIsWaiting(false);
   }, []);
 
-  // Helper to update keyboard highlights for awaited / upcoming notes
+  const lastHintSigRef = useRef<string | null>(null);
+  const lastPitchSigRef = useRef<string | null>(null);
+
+  // Helper to update keyboard highlights only when notes actually touch the hit line
   const syncKeyboardHints = useCallback(
-    (waitingNotes: SongNote[], upcomingNotes: SongNote[]) => {
+    (waitingNotes: SongNote[], hitLineNotes: SongNote[], pitchLookaheadNotes: SongNote[]) => {
       const hints = new Map<number, KeyboardKeyHint>();
-      for (const n of upcomingNotes) {
-        if (!hints.has(n.midi)) {
+      for (const n of hitLineNotes) {
+        const existing = hints.get(n.midi);
+        if (!existing) {
           hints.set(n.midi, {
             targetHand: n.hand,
             finger: n.finger,
             waiting: false,
           });
+        } else if (existing.targetHand && existing.targetHand !== n.hand) {
+          existing.targetHand = 'both';
         }
       }
       for (const n of waitingNotes) {
+        const existing = hints.get(n.midi);
         hints.set(n.midi, {
-          targetHand: n.hand,
-          finger: n.finger,
+          targetHand:
+            existing?.targetHand && existing.targetHand !== n.hand ? 'both' : n.hand,
+          finger: n.finger ?? existing?.finger,
           waiting: true,
         });
       }
-      setKeyHints(hints);
 
-      // Update pitch detection context hint for digital piano accuracy!
-      if (waitingNotes.length > 0) {
-        const midis = Array.from(new Set(waitingNotes.map((n) => n.midi)));
-        setPitchContextHint({
-          preferredMode: midis.length > 1 ? 'poly' : 'mono',
-          expectedMidis: midis,
-        });
-      } else {
-        setPitchContextHint({
-          preferredMode: 'poly',
-          expectedMidis: upcomingNotes.slice(0, 4).map((n) => n.midi),
-        });
+      // Only push a new Map into React state when active key highlights actually change
+      const hintSig = Array.from(hints.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([m, h]) => `${m}:${h.targetHand ?? ''}:${h.finger ?? ''}:${h.waiting ? 1 : 0}`)
+        .join('|');
+      if (hintSig !== lastHintSigRef.current) {
+        lastHintSigRef.current = hintSig;
+        setKeyHints(hints);
+      }
+
+      // Update pitch detection context hint (keeps small lookahead for early hits in Flow Mode)
+      const preferredMode: 'mono' | 'poly' =
+        waitingNotes.length > 0
+          ? new Set(waitingNotes.map((n) => n.midi)).size > 1
+            ? 'poly'
+            : 'mono'
+          : 'poly';
+      const expectedMidis =
+        waitingNotes.length > 0
+          ? Array.from(new Set(waitingNotes.map((n) => n.midi)))
+          : Array.from(new Set(pitchLookaheadNotes.map((n) => n.midi))).slice(0, 4);
+      const pitchSig = `${preferredMode}:${expectedMidis.join(',')}`;
+      if (pitchSig !== lastPitchSigRef.current) {
+        lastPitchSigRef.current = pitchSig;
+        setPitchContextHint({ preferredMode, expectedMidis });
       }
     },
     [setKeyHints, setPitchContextHint]
@@ -223,19 +314,30 @@ export const FallingNotesMode: React.FC = () => {
   const syncHintsForCurrentTime = useCallback(() => {
     const t = currentTimeRef.current;
     const activeHand = handFilterRef.current;
-    const upcoming = song.notes.filter(
-      (n) =>
-        (activeHand === 'both' || n.hand === activeHand) &&
-        n.startTime >= t - 0.05 &&
-        n.startTime <= t + 0.45
-    );
+    const hitLineNotes: SongNote[] = [];
+    const pitchLookaheadNotes: SongNote[] = [];
+
+    for (const n of song.notes) {
+      if (n.startTime > t + 0.35) break;
+      if (activeHand !== 'both' && n.hand !== activeHand) continue;
+
+      const noteEnd = n.startTime + n.duration;
+      // Light up key strictly when the falling bar touches the keyboard hit line
+      if (n.startTime <= t && t <= noteEnd) {
+        hitLineNotes.push(n);
+      }
+      if (n.startTime >= t - 0.15 && n.startTime <= t + 0.35) {
+        pitchLookaheadNotes.push(n);
+      }
+    }
+
     const activeWaiting =
       practiceStyleRef.current === 'wait'
         ? waitingGroupNotesRef.current.filter(
           (n) => !satisfiedWaitIdsRef.current.has(n.id)
         )
         : [];
-    syncKeyboardHints(activeWaiting, upcoming);
+    syncKeyboardHints(activeWaiting, hitLineNotes, pitchLookaheadNotes);
   }, [song.notes, syncKeyboardHints]);
 
   const resetSongState = useCallback(
@@ -298,6 +400,8 @@ export const FallingNotesMode: React.FC = () => {
   // Clear keyboard hints on unmount
   useEffect(() => {
     return () => {
+      lastHintSigRef.current = null;
+      lastPitchSigRef.current = null;
       setKeyHints(new Map());
       pianoSynth.stopAll();
       if (timingTimerRef.current !== null) window.clearTimeout(timingTimerRef.current);
@@ -589,12 +693,13 @@ export const FallingNotesMode: React.FC = () => {
         }
       }
 
-      // Throttled UI + keyboard hint sync (~15fps)
+      // Keep keyboard highlights synced at 60fps (diff-checked so React only updates on changes)
+      syncHintsForCurrentTime();
+
+      // Throttled scrubber / timestamp UI sync (~15fps)
       if (nowMs - lastUiSyncMs > 65) {
         lastUiSyncMs = nowMs;
-        const t = currentTimeRef.current;
-        setDisplayTime(t);
-        syncHintsForCurrentTime();
+        setDisplayTime(currentTimeRef.current);
       }
 
       rafId = requestAnimationFrame(tick);
@@ -665,6 +770,7 @@ export const FallingNotesMode: React.FC = () => {
     return allSongs.filter((s) => {
       if (difficultyFilter === 'classic-rock' && s.genre !== 'classic-rock') return false;
       if (difficultyFilter === 'cinematic' && s.genre !== 'cinematic') return false;
+      if (difficultyFilter === 'video-game' && s.genre !== 'video-game') return false;
       if (difficultyFilter === 'pop' && s.genre !== 'pop') return false;
       if (difficultyFilter === 'classical' && s.genre !== 'classical') return false;
       if (difficultyFilter === 'custom' && !s.isCustom) return false;
@@ -712,20 +818,22 @@ export const FallingNotesMode: React.FC = () => {
         .join(' + ')
       : '';
 
+  const effectiveZen = zenMode || isCompactLandscape || rotatedStage;
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Main Full-Width Trainer Stage (matches PianoKeyboard 100% horizontally!) */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* Practice Transport Bar */}
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0c0f17]/95 backdrop-blur-md transition-all ${zenMode ? 'px-3 py-1 opacity-70 hover:opacity-100' : 'px-3.5 py-2'
+          className={`no-scrollbar flex flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-white/[0.08] bg-[#0c0f17]/95 backdrop-blur-md transition-all md:flex-wrap ${effectiveZen ? 'px-2.5 py-1 opacity-75 hover:opacity-100' : 'px-3 py-1.5 sm:px-3.5 sm:py-2'
             }`}
         >
-          <div className="flex items-center gap-2">
-            {!zenMode && (
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {!effectiveZen && (
               <button
                 onClick={() => setLibraryOpen((o) => !o)}
-                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${libraryOpen
+                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 ${libraryOpen
                     ? 'border-emerald-400/35 bg-emerald-400/15 text-emerald-200'
                     : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
                   }`}
@@ -738,7 +846,7 @@ export const FallingNotesMode: React.FC = () => {
 
             <button
               onClick={togglePlay}
-              className="flex items-center gap-1.5 rounded-full bg-emerald-400 px-4 py-1.5 text-xs font-bold text-slate-950 shadow-sm shadow-emerald-400/20 transition-colors hover:bg-emerald-300"
+              className="flex items-center gap-1.5 rounded-full bg-emerald-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow-sm shadow-emerald-400/20 transition-colors hover:bg-emerald-300 sm:px-4"
             >
               {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               {isPlaying ? 'Pause' : 'Play'}
@@ -760,32 +868,35 @@ export const FallingNotesMode: React.FC = () => {
             </div>
           </div>
 
-          {/* Practice Style + Hand + Speed + Loop + Zen */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Practice Style + Hand + Speed + Loop + Fit Keys + Rotate + Zen */}
+          <div className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2 md:flex-wrap">
             {/* Style Switcher */}
-            <div className="flex items-center rounded-full border border-white/[0.08] bg-[#080a0f] p-0.5 text-[11px]">
+            <div className="flex shrink-0 items-center rounded-full border border-white/[0.08] bg-[#080a0f] p-0.5 text-[11px]">
               {(
                 [
-                  { id: 'wait', label: 'Wait Mode' },
-                  { id: 'flow', label: 'Flow' },
-                  { id: 'listen', label: 'Listen' },
-                ] as Array<{ id: PracticeStyle; label: string }>
+                  { id: 'wait', label: 'Wait Mode', short: 'Wait' },
+                  { id: 'flow', label: 'Flow', short: 'Flow' },
+                  { id: 'listen', label: 'Listen', short: 'Listen' },
+                ] as Array<{ id: PracticeStyle; label: string; short: string }>
               ).map((opt) => (
                 <button
                   key={opt.id}
+                  type="button"
+                  aria-label={opt.label}
                   onClick={() => handlePracticeStyleChange(opt.id)}
-                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-medium transition-colors ${practiceStyle === opt.id
+                  className={`flex items-center gap-1 rounded-full px-2 py-1 font-medium transition-colors sm:px-2.5 ${practiceStyle === opt.id
                       ? 'bg-emerald-400/18 text-emerald-200'
                       : 'text-slate-400 hover:text-slate-200'
                     }`}
                 >
                   {opt.id === 'listen' && <Headphones className="h-3 w-3" />}
-                  {opt.label}
+                  <span className="sm:hidden">{opt.short}</span>
+                  <span className="hidden sm:inline">{opt.label}</span>
                 </button>
               ))}
             </div>
 
-            {!zenMode && (
+            {!effectiveZen && (
               <>
                 {/* Hand Isolation */}
                 <div className="flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#080a0f] p-0.5 text-[11px]">
@@ -890,28 +1001,72 @@ export const FallingNotesMode: React.FC = () => {
               </>
             )}
 
+            {/* Fit Piano Width to Played Song Keys */}
+            {fittedSongRange && (
+              <button
+                type="button"
+                onClick={() => setFitToSong(!fitToSong)}
+                aria-pressed={fitToSong}
+                className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${fitToSong
+                    ? 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200'
+                    : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
+                  }`}
+                title={
+                  fitToSong
+                    ? `Fitted to song keys (${fittedSongRange.label}) — click to restore full keyboard`
+                    : `Cut piano width to the ${fittedSongRange.totalKeyCount} keys played in this song (${fittedSongRange.label})`
+                }
+              >
+                <Shrink className="h-3 w-3" />
+                <span>{fitToSong ? `Fit ${fittedSongRange.label}` : 'Fit Keys'}</span>
+              </button>
+            )}
+
+            {/* Rotate to Landscape Play Mode (works on iPhone even with Portrait Lock ON) */}
+            {!isCompactLandscape && (
+              <button
+                type="button"
+                onClick={toggleRotatedStage}
+                aria-pressed={rotatedStage}
+                className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${rotatedStage
+                    ? 'border-sky-400/45 bg-sky-400/15 text-sky-200'
+                    : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
+                  }`}
+                title={
+                  rotatedStage
+                    ? 'Exit Rotated Landscape Stage'
+                    : 'Rotate into landscape play mode & fit piano keys to this song'
+                }
+              >
+                <RotateCw className="h-3 w-3" />
+                <span>{rotatedStage ? 'Exit Rotate' : 'Rotate'}</span>
+              </button>
+            )}
+
             {/* Zen Practice Toggle */}
-            <button
-              type="button"
-              onClick={() => {
-                const next = !zenMode;
-                setZenMode(next);
-                if (next) setLibraryOpen(false);
-              }}
-              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${zenMode
-                  ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
-                  : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
-                }`}
-              title={zenMode ? 'Exit Zen Mode' : 'Distraction-free Zen Practice Mode'}
-            >
-              {zenMode ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-              <span className="hidden sm:inline">{zenMode ? 'Exit Zen' : 'Zen'}</span>
-            </button>
+            {!rotatedStage && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !zenMode;
+                  setZenMode(next);
+                  if (next) setLibraryOpen(false);
+                }}
+                className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${zenMode
+                    ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
+                    : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
+                  }`}
+                title={zenMode ? 'Exit Zen Mode' : 'Distraction-free Zen Practice Mode'}
+              >
+                {zenMode ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+                <span className="hidden sm:inline">{zenMode ? 'Exit Zen' : 'Zen'}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Timeline Scrubber (hidden in Zen Mode for maximum vertical stage) */}
-        {!zenMode && (
+        {/* Timeline Scrubber (hidden in Zen / Compact Landscape / Rotated Stage for maximum vertical stage) */}
+        {!effectiveZen && (
           <div className="flex items-center gap-3 border-b border-white/[0.06] bg-[#090c13] px-4 py-1.5 text-[11px]">
             <span className="w-9 font-mono text-slate-400">{formatTime(displayTime)}</span>
             <div className="relative flex flex-1 items-center">
@@ -966,7 +1121,7 @@ export const FallingNotesMode: React.FC = () => {
 
           {/* Slide-Over Song Library Drawer (overlays left edge without shifting note alignment!) */}
           {libraryOpen && (
-            <aside className="absolute inset-y-0 left-0 z-20 flex w-72 flex-col border-r border-white/[0.09] bg-[#0d111c]/95 shadow-2xl backdrop-blur-xl">
+            <aside className="absolute inset-y-0 left-0 z-20 flex w-[86vw] max-w-72 flex-col border-r border-white/[0.09] bg-[#0d111c]/95 shadow-2xl backdrop-blur-xl">
               <div className="border-b border-slate-800 p-3">
                 <div className="mb-2.5 flex items-center justify-between">
                   <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
@@ -997,6 +1152,7 @@ export const FallingNotesMode: React.FC = () => {
                 <div className="flex flex-wrap gap-1">
                   {[
                     { id: 'all', label: 'All' },
+                    { id: 'video-game', label: 'Video Games' },
                     { id: 'cinematic', label: 'Cinematic' },
                     { id: 'classic-rock', label: 'Classics' },
                     { id: 'pop', label: 'Pop' },
@@ -1013,11 +1169,13 @@ export const FallingNotesMode: React.FC = () => {
                       className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${difficultyFilter === f.id
                         ? f.id === 'pop'
                           ? 'bg-fuchsia-500/20 text-fuchsia-300 ring-1 ring-fuchsia-500/40'
-                          : f.id === 'cinematic'
-                            ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
-                            : f.id === 'classic-rock'
-                              ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
-                              : 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                          : f.id === 'video-game'
+                            ? 'bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40'
+                            : f.id === 'cinematic'
+                              ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+                              : f.id === 'classic-rock'
+                                ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+                                : 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                         : 'bg-slate-900 text-slate-400 hover:text-slate-200'
                         }`}
                     >
@@ -1035,7 +1193,10 @@ export const FallingNotesMode: React.FC = () => {
                   return (
                     <div
                       key={s.id}
-                      onClick={() => setSelectedSongId(s.id)}
+                      onClick={() => {
+                        setSelectedSongId(s.id);
+                        if (isMobile) setLibraryOpen(false);
+                      }}
                       className={`group cursor-pointer rounded-xl border p-2.5 transition-all ${selected
                         ? 'border-emerald-500/50 bg-emerald-500/10 shadow-sm'
                         : 'border-slate-800/80 bg-[#141a27]/70 hover:border-slate-700 hover:bg-[#171f2e]'

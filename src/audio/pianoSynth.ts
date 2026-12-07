@@ -56,9 +56,87 @@ export class PianoSynthEngine {
   private presetId: PianoPresetId = 'concert-grand';
   private reverbMix = 0.28;
   private sustainPedal = false;
+  private unlocked = false;
+
+  private configureMobileAudioSession(): void {
+    if (typeof navigator === 'undefined') return;
+    try {
+      const nav = navigator as Navigator & { audioSession?: { type: string } };
+      if (nav.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // ignore unsupported audioSession
+    }
+  }
+
+  private playSilentUnlockPulse(ctx: AudioContext): void {
+    if (this.unlocked) return;
+    if (typeof ctx.createBuffer !== 'function' || typeof ctx.createBufferSource !== 'function') {
+      this.unlocked = true;
+      return;
+    }
+    try {
+      const silent = ctx.createBuffer(1, 1, ctx.sampleRate || 44100);
+      const src = ctx.createBufferSource();
+      src.buffer = silent;
+      src.connect(ctx.destination);
+      src.start(0);
+      this.unlocked = true;
+    } catch {
+      // will retry on next gesture
+    }
+  }
+
+  /**
+   * Synchronously unlocks Web Audio inside a mobile touch/click gesture (iOS Safari & Android Chrome)
+   * and recovers from iOS 'interrupted' state after backgrounding or mic toggling.
+   */
+  public unlock(): void {
+    this.configureMobileAudioSession();
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (ctx.state !== 'running') {
+      void ctx.resume().then(() => {
+        this.playSilentUnlockPulse(ctx);
+      }).catch(() => {});
+    }
+    this.playSilentUnlockPulse(ctx);
+  }
+
+  /**
+   * Installs lightweight global capture listeners so any tap/key press unlocks mobile audio
+   * before async playback (Falling Notes rAF, playChord setTimeout, Ear Training) runs.
+   */
+  public installUnlockListeners(): () => void {
+    if (typeof window === 'undefined') return () => {};
+    const onGesture = () => {
+      if (!this.ctx || !this.unlocked || this.ctx.state !== 'running') {
+        this.unlock();
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && this.ctx && this.ctx.state !== 'running') {
+        this.unlocked = false;
+        void this.ctx.resume().catch(() => {});
+      }
+    };
+    const events: Array<keyof WindowEventMap> = ['touchstart', 'touchend', 'pointerdown', 'keydown'];
+    for (const ev of events) {
+      window.addEventListener(ev, onGesture, { passive: true, capture: true });
+    }
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      for (const ev of events) {
+        window.removeEventListener(ev, onGesture, { capture: true });
+      }
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
+    this.configureMobileAudioSession();
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -90,8 +168,14 @@ export class PianoSynthEngine {
       this.eqHigh.frequency.value = 5400;
 
       // Dry / Wet Concert Hall Reverb split
+      const preset = PIANO_PRESETS[this.presetId];
+      const wet = Math.max(0, Math.min(0.85, this.reverbMix * preset.reverbSendMultiplier));
+      const dry = Math.max(0.55, 1 - wet * 0.3);
+
       this.dryGain = ctx.createGain();
+      this.dryGain.gain.value = dry;
       this.reverbSend = ctx.createGain();
+      this.reverbSend.gain.value = wet * 0.65;
 
       // Transparent studio limiter/compressor to keep lush chords clean
       const comp = ctx.createDynamicsCompressor();
@@ -132,8 +216,8 @@ export class PianoSynthEngine {
       }
     }
 
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    if (this.ctx.state !== 'running') {
+      void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
@@ -184,6 +268,29 @@ export class PianoSynthEngine {
     const ctx = this.ensureContext();
     if (ctx && PIANO_PRESETS[this.presetId].usesSamples) {
       void this.sampleBank.preload(ctx);
+    }
+  }
+
+  /**
+   * Synchronously unlocks Web Audio on iOS Safari during the user's first touch gesture
+   * by resuming AudioContext and playing a 1-sample silent buffer.
+   */
+  public unlockAudio(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+    if (typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function') {
+      try {
+        const silent = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = silent;
+        src.connect(ctx.destination);
+        src.start(0);
+      } catch {
+        // ignore if already unlocked or mocked
+      }
     }
   }
 
@@ -268,28 +375,49 @@ export class PianoSynthEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.playableBus || !this.previewBus) return;
 
-    const targetBus = forceAudible && this.muted ? this.previewBus : this.playableBus;
-    const preset = PIANO_PRESETS[this.presetId];
-    const vel = Math.max(0.08, Math.min(1, velocity));
+    const triggerVoice = () => {
+      if (!this.ctx || !this.playableBus || !this.previewBus) return;
+      if (this.muted && !forceAudible) return;
 
-    // Gently crossfade any currently ringing voice on the same MIDI key instead of click-cutting
-    this.releaseVoicesForMidi(midi, true);
-    this.enforcePolyphonyLimit();
+      const targetBus = forceAudible && this.muted ? this.previewBus : this.playableBus;
+      const preset = PIANO_PRESETS[this.presetId];
+      const vel = Math.max(0.08, Math.min(1, velocity));
 
-    this.heldKeys.add(midi);
-    this.sustainedNotes.delete(midi);
+      // Gently crossfade any currently ringing voice on the same MIDI key instead of click-cutting
+      this.releaseVoicesForMidi(midi, true);
+      this.enforcePolyphonyLimit();
 
-    // Try sampled grand/upright voice first when enabled and nearby sample is ready
-    if (preset.usesSamples) {
-      const sample = this.sampleBank.getNearestSample(midi, this.a4Hz);
-      if (sample && typeof ctx.createBufferSource === 'function') {
-        this.playSampledVoice(ctx, targetBus, preset, midi, vel, sample.buffer, sample.playbackRate);
-        return;
+      this.heldKeys.add(midi);
+      this.sustainedNotes.delete(midi);
+
+      // Try sampled grand/upright voice first when enabled and nearby sample is ready
+      if (preset.usesSamples) {
+        const sample = this.sampleBank.getNearestSample(midi, this.a4Hz);
+        if (sample && typeof this.ctx.createBufferSource === 'function') {
+          this.playSampledVoice(this.ctx, targetBus, preset, midi, vel, sample.buffer, sample.playbackRate);
+          return;
+        }
       }
+
+      // Zero-latency procedural acoustic/electric piano synthesis
+      this.playProceduralVoice(this.ctx, targetBus, preset, midi, vel);
+    };
+
+    // On mobile (iOS Safari / Android Chrome), wait for resume() if the context was suspended or interrupted
+    if (ctx.state && ctx.state !== 'running') {
+      void ctx
+        .resume()
+        .then(() => {
+          this.playSilentUnlockPulse(ctx);
+          triggerVoice();
+        })
+        .catch(() => {
+          triggerVoice();
+        });
+      return;
     }
 
-    // Zero-latency procedural acoustic/electric piano synthesis
-    this.playProceduralVoice(ctx, targetBus, preset, midi, vel);
+    triggerVoice();
   }
 
   public noteOff(midi: number): void {
@@ -331,6 +459,7 @@ export class PianoSynthEngine {
     durationSec = 1.1,
     forceAudible = true
   ): void {
+    this.unlock();
     midis.forEach((m, idx) => {
       const timer = window.setTimeout(() => {
         this.pendingTimers.delete(timer);
