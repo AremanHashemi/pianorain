@@ -7,6 +7,7 @@ import { StudioNavRail } from './components/StudioNavRail';
 import { StudioSettingsDrawer } from './components/StudioSettingsDrawer';
 import { TopBar } from './components/TopBar';
 import { DailyGuideMode } from './modes/daily-guide/DailyGuideMode';
+import { EarTrainingMode } from './modes/ear-training/EarTrainingMode';
 import { FallingNotesMode } from './modes/falling-notes/FallingNotesMode';
 import { FreePlayMode } from './modes/free-play/FreePlayMode';
 import { ProgressDashboardMode } from './modes/progress/ProgressDashboardMode';
@@ -29,6 +30,7 @@ const StudioWorkspace: React.FC = () => {
           {mode === 'falling-notes' && <FallingNotesMode />}
           {mode === 'scales-chords' && <ScalesChordsMode />}
           {mode === 'sight-reading' && <SightReadingMode />}
+          {mode === 'ear-training' && <EarTrainingMode />}
           {mode === 'free-play' && <FreePlayMode />}
           {mode === 'progress' && <ProgressDashboardMode />}
         </main>

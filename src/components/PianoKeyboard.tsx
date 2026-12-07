@@ -5,6 +5,7 @@ import { MIDI_TO_COMPUTER_KEY, usePiano } from '../store/PianoContext';
 
 export const PianoKeyboard: React.FC = () => {
   const {
+    mode,
     keyboardRange,
     minMidi,
     maxMidi,
@@ -83,39 +84,31 @@ export const PianoKeyboard: React.FC = () => {
     );
   }
 
+  const showHideTab = mode === 'daily-guide' || mode === 'progress';
+
   return (
     <div
-      className="relative flex h-[170px] w-full shrink-0 flex-col select-none border-t border-white/[0.08] bg-[#080a0f] shadow-[0_-10px_36px_rgba(0,0,0,0.65)] sm:h-[186px]"
+      className="relative flex h-36 w-full shrink-0 flex-col select-none bg-[#080a0f] shadow-[0_-6px_28px_rgba(0,0,0,0.6)] sm:h-40"
       onPointerUp={handlePointerUpOrLeave}
       onPointerLeave={handlePointerUpOrLeave}
       role="region"
       aria-label="Interactive Piano Keyboard"
     >
-      {/* Whisper-thin Obsidian Piano Control Strip */}
-      <div className="flex h-6 shrink-0 items-center justify-between border-b border-white/[0.06] bg-[#0c0f17] px-3 text-[10px] text-slate-400">
-        <div className="flex items-center gap-2">
-          <span className="font-semibold text-slate-300">{KEYBOARD_RANGES[keyboardRange].shortLabel}</span>
-          {activeNotesLabel ? (
-            <span className="rounded bg-emerald-400/15 px-1.5 py-0.5 font-mono font-semibold text-emerald-300">
-              {activeNotesLabel}
-            </span>
-          ) : (
-            <span className="hidden text-slate-500 sm:inline">Click keys or use QWERTY / Mic / MIDI</span>
-          )}
-        </div>
+      {/* Subtle Hide Piano tab only on reading/dashboard modes (never in Falling Notes or play modes) */}
+      {showHideTab && (
         <button
           type="button"
           onClick={() => setKeyboardCollapsed(true)}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-100"
+          className="absolute -top-6 right-3 z-20 inline-flex items-center gap-1 rounded-t-lg border border-b-0 border-white/[0.1] bg-[#0c0f17]/95 px-2.5 py-1 text-[10px] font-medium text-slate-400 backdrop-blur transition-colors hover:text-slate-100"
           title="Collapse piano keyboard for more workspace"
         >
           Hide Piano
           <ChevronDown className="h-3 w-3" />
         </button>
-      </div>
+      )}
 
-      {/* Acoustic Crimson Felt Rail */}
-      <div className="h-1.5 w-full shrink-0 bg-gradient-to-r from-rose-950 via-red-900/85 to-rose-950 shadow-inner" />
+      {/* Flush Acoustic Crimson Felt Rail */}
+      <div className="h-[3px] w-full shrink-0 bg-gradient-to-r from-rose-950 via-red-800/90 to-rose-950" />
 
       <div className="relative min-h-0 flex-1 w-full">
         {/* White Keys */}

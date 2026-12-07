@@ -115,12 +115,16 @@ describe('music/midiParser & songLibrary', () => {
   });
 
   it('provides valid full-length built-in songs with clean timing, range, and both-hand parts', () => {
-    expect(BUILTIN_SONGS.length).toBeGreaterThanOrEqual(30);
+    expect(BUILTIN_SONGS.length).toBeGreaterThanOrEqual(38);
     const classics = BUILTIN_SONGS.filter((s) => s.genre === 'classic-rock');
+    const cinematicSongs = BUILTIN_SONGS.filter((s) => s.genre === 'cinematic');
     const popSongs = BUILTIN_SONGS.filter((s) => s.genre === 'pop');
     expect(classics.length).toBeGreaterThanOrEqual(9);
+    expect(cinematicSongs.length).toBeGreaterThanOrEqual(8);
     expect(popSongs.length).toBeGreaterThanOrEqual(9);
     expect(BUILTIN_SONGS.some((s) => s.id === 'classic-piano-man')).toBe(true);
+    expect(BUILTIN_SONGS.some((s) => s.id === 'cinematic-interstellar')).toBe(true);
+    expect(BUILTIN_SONGS.some((s) => s.id === 'cinematic-river-flows-in-you')).toBe(true);
 
     for (const song of BUILTIN_SONGS) {
       expect(song.notes.length, `${song.id} note count`).toBeGreaterThanOrEqual(60);

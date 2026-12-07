@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { micInputEngine, type MicEngineConfig, type MicTelemetry } from '../audio/micInput';
 import { midiInputEngine } from '../audio/midiInput';
 import { pianoSynth } from '../audio/pianoSynth';
+import { reviewSrsCard } from '../learning/srsEngine';
 import {
   computeUpdatedStreak,
   DAILY_CURRICULUM,
@@ -42,6 +43,7 @@ import type {
   ChordProgMasteryRecord,
   DailyProgressState,
   DeviceSettings,
+  EarTrainingStatRecord,
   PracticeSessionMode,
   PracticeSessionRecord,
   ProgressBackupPayload,
@@ -49,18 +51,21 @@ import type {
   ScalesChordsStats,
   SightReadingNoteStat,
   SongScoreRecord,
+  SrsCard,
 } from '../types/progress';
 import { useAuth } from './AuthContext';
 
 export type {
   ChordProgMasteryRecord,
   DailyProgressState,
+  EarTrainingStatRecord,
   PracticeSessionMode,
   PracticeSessionRecord,
   ScaleMasteryRecord,
   ScalesChordsStats,
   SightReadingNoteStat,
   SongScoreRecord,
+  SrsCard,
 };
 
 export type AppMode =
@@ -68,6 +73,7 @@ export type AppMode =
   | 'falling-notes'
   | 'scales-chords'
   | 'sight-reading'
+  | 'ear-training'
   | 'free-play'
   | 'progress';
 export type NoteSource = 'mic' | 'midi' | 'keyboard' | 'pointer';
@@ -211,10 +217,21 @@ interface PianoContextValue {
   recordSightReadingAttempt: (midi: number, correct: boolean) => void;
   resetSightReadingStats: () => void;
 
-  // Enhanced Progress Tracking (Scales/Chords mastery + Practice sessions + Backup/Sync)
+  // Enhanced Progress Tracking (Scales/Chords mastery + Ear Training + SRS + Practice sessions + Backup/Sync)
   scalesChordsStats: ScalesChordsStats;
   recordScaleMastery: (input: RecordScaleMasteryInput) => void;
   recordChordProgMastery: (input: RecordChordProgMasteryInput) => void;
+  earTrainingStats: Record<string, EarTrainingStatRecord>;
+  recordEarTrainingAttempt: (itemKey: string, correct: boolean) => void;
+  srsCards: Record<string, SrsCard>;
+  reviewSrsItem: (params: {
+    id: string;
+    kind: SrsCard['kind'];
+    label: string;
+    quality: number;
+    reactionMs?: number;
+  }) => void;
+  gateMicForAudioPrompt: (durationMs: number) => void;
   practiceSessions: PracticeSessionRecord[];
   recordPracticeSession: (input: RecordPracticeSessionInput) => void;
   exportProgressBackup: () => ProgressBackupPayload;
@@ -734,6 +751,78 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setProgress((p) => ({ ...p, sightReadingStats: {}, updatedAt: Date.now() }));
   }, []);
 
+  const recordEarTrainingAttempt = useCallback((itemKey: string, correct: boolean) => {
+    const now = Date.now();
+    setProgress((p) => {
+      const prev = p.earTrainingStats[itemKey] ?? { hits: 0, misses: 0, lastPracticedAt: 0 };
+      return {
+        ...p,
+        earTrainingStats: {
+          ...p.earTrainingStats,
+          [itemKey]: {
+            hits: prev.hits + (correct ? 1 : 0),
+            misses: prev.misses + (correct ? 0 : 1),
+            lastPracticedAt: now,
+          },
+        },
+        updatedAt: now,
+      };
+    });
+  }, []);
+
+  const reviewSrsItem = useCallback(
+    (params: {
+      id: string;
+      kind: SrsCard['kind'];
+      label: string;
+      quality: number;
+      reactionMs?: number;
+    }) => {
+      const now = Date.now();
+      setProgress((p) => {
+        const updated = reviewSrsCard(p.srsCards[params.id], { ...params, nowMs: now });
+        return {
+          ...p,
+          srsCards: {
+            ...p.srsCards,
+            [params.id]: updated,
+          },
+          updatedAt: now,
+        };
+      });
+    },
+    []
+  );
+
+  const micPromptGateTimerRef = useRef<number | null>(null);
+  const gateMicForAudioPrompt = useCallback(
+    (durationMs: number) => {
+      const safeMs = Math.max(300, Math.min(8000, durationMs));
+      if (micRunning) {
+        micInputEngine.pauseDetectionFor(safeMs + 220);
+        if (deviceSettings.echoGuard) {
+          pianoSynth.setMuted(false);
+          if (micPromptGateTimerRef.current !== null) {
+            window.clearTimeout(micPromptGateTimerRef.current);
+          }
+          micPromptGateTimerRef.current = window.setTimeout(() => {
+            pianoSynth.setMuted(true);
+            micPromptGateTimerRef.current = null;
+          }, safeMs + 160);
+        }
+      }
+    },
+    [micRunning, deviceSettings.echoGuard]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (micPromptGateTimerRef.current !== null) {
+        window.clearTimeout(micPromptGateTimerRef.current);
+      }
+    };
+  }, []);
+
   const recordScaleMastery = useCallback((input: RecordScaleMasteryInput) => {
     const key = `${input.rootPc}:${input.scaleType}:${input.hand}`;
     const totalAttempts = Math.max(1, input.totalNotes + input.mistakes);
@@ -1113,6 +1202,11 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     scalesChordsStats: progress.scalesChordsStats,
     recordScaleMastery,
     recordChordProgMastery,
+    earTrainingStats: progress.earTrainingStats,
+    recordEarTrainingAttempt,
+    srsCards: progress.srsCards,
+    reviewSrsItem,
+    gateMicForAudioPrompt,
     practiceSessions: progress.practiceSessions,
     recordPracticeSession,
     exportProgressBackup,

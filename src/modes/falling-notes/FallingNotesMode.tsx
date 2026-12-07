@@ -8,17 +8,28 @@ import {
   ListMusic,
   Maximize2,
   Minimize2,
+  Music,
   Pause,
   Play,
   Repeat,
   RotateCcw,
   Trash2,
+  TrendingUp,
   Trophy,
   X,
 } from 'lucide-react';
 import { pianoSynth } from '../../audio/pianoSynth';
 import type { SongDifficulty, SongNote } from '../../music/midiParser';
 import { midiToNoteName } from '../../music/notes';
+import {
+  analyzeSongChords,
+  computeNextLadderTempo,
+  detectTroubleSpots,
+  evaluateNoteTiming,
+  type PracticeFrictionEvent,
+  type TimingEvaluation,
+  type TroubleSpot,
+} from '../../music/practiceAnalytics';
 import { usePiano, type KeyboardKeyHint } from '../../store/PianoContext';
 import { WaterfallCanvas } from './WaterfallCanvas';
 
@@ -78,11 +89,19 @@ export const FallingNotesMode: React.FC = () => {
   const [displayTime, setDisplayTime] = useState(-1.2);
   const [loopA, setLoopA] = useState<number | null>(null);
   const [loopB, setLoopB] = useState<number | null>(null);
+  const [tempoLadder, setTempoLadder] = useState(false);
+  const [ladderNotice, setLadderNotice] = useState<string | null>(null);
+  const [showChordsOverlay, setShowChordsOverlay] = useState(true);
+  const [timingFeedback, setTimingFeedback] = useState<TimingEvaluation | null>(null);
+  const [frictionPoints, setFrictionPoints] = useState<number[]>([]);
   const [isWaiting, setIsWaiting] = useState(false);
   const [completedSummary, setCompletedSummary] = useState<{
     accuracy: number;
     hits: number;
     total: number;
+    perfectPct?: number;
+    avgDeltaMs?: number;
+    troubleSpots: TroubleSpot[];
   } | null>(null);
   const [liveStats, setLiveStats] = useState({ hits: 0, total: 0, streak: 0 });
 
@@ -90,6 +109,7 @@ export const FallingNotesMode: React.FC = () => {
   const currentTimeRef = useRef(-1.2);
   const isPlayingRef = useRef(false);
   const tempoScaleRef = useRef(tempoScale);
+  const tempoLadderRef = useRef(tempoLadder);
   const practiceStyleRef = useRef(practiceStyle);
   const handFilterRef = useRef(handFilter);
   const loopRangeRef = useRef<[number, number] | null>(null);
@@ -97,6 +117,7 @@ export const FallingNotesMode: React.FC = () => {
   const activeNotesRef = useRef(activeNotes);
   activeNotesRef.current = activeNotes;
   tempoScaleRef.current = tempoScale;
+  tempoLadderRef.current = tempoLadder;
   practiceStyleRef.current = practiceStyle;
   handFilterRef.current = handFilter;
 
@@ -104,15 +125,23 @@ export const FallingNotesMode: React.FC = () => {
     loopA !== null && loopB !== null && loopB > loopA + 0.5 ? [loopA, loopB] : null;
   loopRangeRef.current = loopRange;
 
-  // Tracking played/waiting notes
+  // Tracking played/waiting notes & deliberate practice telemetry
   const hitNoteIdsRef = useRef<Set<string>>(new Set());
   const missedNoteIdsRef = useRef<Set<string>>(new Set());
   const synthTriggeredIdsRef = useRef<Set<string>>(new Set());
   const waitingNoteIdsRef = useRef<Set<string>>(new Set());
   const waitingGroupNotesRef = useRef<SongNote[]>([]);
+  const waitingSinceMsRef = useRef<number | null>(null);
   const satisfiedWaitIdsRef = useRef<Set<string>>(new Set());
+  const frictionEventsRef = useRef<PracticeFrictionEvent[]>([]);
+  const timingDeltasRef = useRef<number[]>([]);
+  const perfectHitsRef = useRef(0);
+  const timingTimerRef = useRef<number | null>(null);
+  const ladderTimerRef = useRef<number | null>(null);
   const streakRef = useRef(0);
   const runStartMsRef = useRef<number | null>(null);
+
+  const songChords = useMemo(() => analyzeSongChords(song), [song]);
 
   const practicedNotes = useMemo(
     () =>
@@ -120,10 +149,34 @@ export const FallingNotesMode: React.FC = () => {
     [song.notes, handFilter]
   );
 
+  const recordFriction = useCallback((timeSec: number, weight: number, kind: PracticeFrictionEvent['kind']) => {
+    frictionEventsRef.current.push({ timeSec, weight, kind });
+    setFrictionPoints((prev) => (prev.length >= 120 ? prev : [...prev, timeSec]));
+  }, []);
+
+  const flashTiming = useCallback((ev: TimingEvaluation) => {
+    setTimingFeedback(ev);
+    if (timingTimerRef.current !== null) window.clearTimeout(timingTimerRef.current);
+    timingTimerRef.current = window.setTimeout(() => {
+      setTimingFeedback(null);
+      timingTimerRef.current = null;
+    }, 950);
+  }, []);
+
+  const flashLadderNotice = useCallback((msg: string) => {
+    setLadderNotice(msg);
+    if (ladderTimerRef.current !== null) window.clearTimeout(ladderTimerRef.current);
+    ladderTimerRef.current = window.setTimeout(() => {
+      setLadderNotice(null);
+      ladderTimerRef.current = null;
+    }, 3200);
+  }, []);
+
   const clearWaitingState = useCallback(() => {
     waitingGroupNotesRef.current = [];
     waitingNoteIdsRef.current.clear();
     satisfiedWaitIdsRef.current.clear();
+    waitingSinceMsRef.current = null;
     setIsWaiting(false);
   }, []);
 
@@ -192,6 +245,11 @@ export const FallingNotesMode: React.FC = () => {
       missedNoteIdsRef.current.clear();
       synthTriggeredIdsRef.current.clear();
       clearWaitingState();
+      frictionEventsRef.current = [];
+      timingDeltasRef.current = [];
+      perfectHitsRef.current = 0;
+      setFrictionPoints([]);
+      setTimingFeedback(null);
       streakRef.current = 0;
       runStartMsRef.current = autoPlay ? Date.now() : null;
       setCompletedSummary(null);
@@ -241,6 +299,8 @@ export const FallingNotesMode: React.FC = () => {
     return () => {
       setKeyHints(new Map());
       pianoSynth.stopAll();
+      if (timingTimerRef.current !== null) window.clearTimeout(timingTimerRef.current);
+      if (ladderTimerRef.current !== null) window.clearTimeout(ladderTimerRef.current);
     };
   }, [setKeyHints]);
 
@@ -268,6 +328,12 @@ export const FallingNotesMode: React.FC = () => {
             satisfiedWaitIdsRef.current.has(n.id)
           );
           if (allSatisfied) {
+            if (waitingSinceMsRef.current !== null) {
+              const waitedMs = performance.now() - waitingSinceMsRef.current;
+              if (waitedMs > 1800) {
+                recordFriction(match.startTime, 1.5, 'hesitation');
+              }
+            }
             clearWaitingState();
           }
 
@@ -276,6 +342,10 @@ export const FallingNotesMode: React.FC = () => {
             total: practicedNotes.length,
             streak: streakRef.current,
           });
+        } else {
+          // Wrong key pressed while waiting in Wait Mode
+          streakRef.current = 0;
+          recordFriction(curTime, 1, 'wrong-key');
         }
       } else if (style === 'flow') {
         const hitWindowSec = 0.28;
@@ -289,6 +359,10 @@ export const FallingNotesMode: React.FC = () => {
         if (candidate) {
           hitNoteIdsRef.current.add(candidate.id);
           streakRef.current += 1;
+          const timing = evaluateNoteTiming(candidate.startTime, curTime);
+          timingDeltasRef.current.push(timing.deltaMs);
+          if (timing.grade === 'perfect') perfectHitsRef.current += 1;
+          flashTiming(timing);
           setLiveStats({
             hits: hitNoteIdsRef.current.size,
             total: practicedNotes.length,
@@ -297,7 +371,7 @@ export const FallingNotesMode: React.FC = () => {
         }
       }
     });
-  }, [subscribeNoteEvents, song.notes, practicedNotes.length, clearWaitingState]);
+  }, [subscribeNoteEvents, song.notes, practicedNotes.length, clearWaitingState, recordFriction, flashTiming]);
 
   // Main Playback Loop
   useEffect(() => {
@@ -384,6 +458,7 @@ export const FallingNotesMode: React.FC = () => {
                 waitingGroupNotesRef.current = group;
                 waitingNoteIdsRef.current = new Set(group.map((n) => n.id));
                 satisfiedWaitIdsRef.current.clear();
+                waitingSinceMsRef.current = performance.now();
                 setIsWaiting(true);
               }
             } else {
@@ -424,13 +499,32 @@ export const FallingNotesMode: React.FC = () => {
               ) {
                 missedNoteIdsRef.current.add(n.id);
                 streakRef.current = 0;
+                recordFriction(n.startTime, 2, 'miss');
               }
             }
           }
 
-          // Handle A-B loop
+          // Handle A-B loop (+ optional Tempo Ladder auto-ramp)
           const loop = loopRangeRef.current;
           if (loop && curTime >= loop[1]) {
+            if (tempoLadderRef.current && style !== 'listen') {
+              const loopNotes = song.notes.filter(
+                (n) =>
+                  (activeHand === 'both' || n.hand === activeHand) &&
+                  n.startTime >= loop[0] - 0.05 &&
+                  n.startTime <= loop[1] + 0.05
+              );
+              if (loopNotes.length > 0) {
+                const loopHits = loopNotes.filter((n) => hitNoteIdsRef.current.has(n.id)).length;
+                const loopAcc = Math.round((loopHits / loopNotes.length) * 100);
+                const step = computeNextLadderTempo(tempoScaleRef.current, loopAcc, 1.0);
+                if (step.nextTempo !== tempoScaleRef.current) {
+                  setTempoScale(step.nextTempo);
+                }
+                flashLadderNotice(step.message);
+              }
+            }
+
             curTime = loop[0];
             clearWaitingState();
             for (const n of song.notes) {
@@ -463,7 +557,24 @@ export const FallingNotesMode: React.FC = () => {
                 durationSec: elapsedSec,
                 accuracy: acc,
               });
-              setCompletedSummary({ accuracy: acc, hits, total: practicedNotes.length });
+              const deltas = timingDeltasRef.current;
+              const perfectPct =
+                deltas.length > 0
+                  ? Math.round((perfectHitsRef.current / deltas.length) * 100)
+                  : undefined;
+              const avgDeltaMs =
+                deltas.length > 0
+                  ? Math.round(deltas.reduce((s, d) => s + d, 0) / deltas.length)
+                  : undefined;
+              const troubleSpots = detectTroubleSpots(song, frictionEventsRef.current, 4, 2);
+              setCompletedSummary({
+                accuracy: acc,
+                hits,
+                total: practicedNotes.length,
+                perfectPct,
+                avgDeltaMs,
+                troubleSpots,
+              });
               if (
                 activeLessonSession &&
                 activeLessonSession.preset.mode === 'falling-notes' &&
@@ -499,6 +610,8 @@ export const FallingNotesMode: React.FC = () => {
     syncHintsForCurrentTime,
     activeLessonSession,
     completeLessonStep,
+    recordFriction,
+    flashLadderNotice,
   ]);
 
   const handlePracticeStyleChange = useCallback(
@@ -550,6 +663,7 @@ export const FallingNotesMode: React.FC = () => {
     const q = searchQuery.trim().toLowerCase();
     return allSongs.filter((s) => {
       if (difficultyFilter === 'classic-rock' && s.genre !== 'classic-rock') return false;
+      if (difficultyFilter === 'cinematic' && s.genre !== 'cinematic') return false;
       if (difficultyFilter === 'pop' && s.genre !== 'pop') return false;
       if (difficultyFilter === 'classical' && s.genre !== 'classical') return false;
       if (difficultyFilter === 'custom' && !s.isCustom) return false;
@@ -566,6 +680,27 @@ export const FallingNotesMode: React.FC = () => {
       return true;
     });
   }, [allSongs, difficultyFilter, searchQuery]);
+
+  const handleDrillTroubleSpot = (spot: TroubleSpot) => {
+    setLoopA(spot.startSec);
+    setLoopB(spot.endSec);
+    setTempoScale(0.75);
+    setTempoLadder(true);
+    setLibraryOpen(false);
+    resetSongState(Math.max(-1.2, spot.startSec - 0.8), true);
+    flashLadderNotice(`Drilling ${spot.label} at 75% with Tempo Ladder (+5% per clean pass)`);
+  };
+
+  const currentChordIndex = useMemo(() => {
+    if (!showChordsOverlay || songChords.length === 0) return -1;
+    return songChords.findIndex((c) => displayTime >= c.startTime && displayTime < c.endTime);
+  }, [showChordsOverlay, songChords, displayTime]);
+
+  const activeChord = currentChordIndex >= 0 ? songChords[currentChordIndex] : null;
+  const upcomingChord =
+    currentChordIndex >= 0 && currentChordIndex + 1 < songChords.length
+      ? songChords[currentChordIndex + 1]
+      : null;
 
   const effectiveBpm = Math.round(song.bpm * tempoScale);
   const waitingLabel =
@@ -713,11 +848,27 @@ export const FallingNotesMode: React.FC = () => {
                   >
                     B
                   </button>
+                  {loopRange && (
+                    <button
+                      type="button"
+                      onClick={() => setTempoLadder((v) => !v)}
+                      className={`flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-mono font-semibold transition-colors ${
+                        tempoLadder
+                          ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                      title="Tempo Ladder: automatically increase speed +5% after each clean (>=90%) loop pass"
+                    >
+                      <TrendingUp className="h-2.5 w-2.5" />
+                      +5%
+                    </button>
+                  )}
                   {(loopA !== null || loopB !== null) && (
                     <button
                       onClick={() => {
                         setLoopA(null);
                         setLoopB(null);
+                        setTempoLadder(false);
                       }}
                       className="rounded px-1 text-slate-500 hover:text-rose-300"
                       title="Clear A-B Loop"
@@ -726,6 +877,23 @@ export const FallingNotesMode: React.FC = () => {
                     </button>
                   )}
                 </div>
+
+                {/* Live Harmony Chords Toggle */}
+                {songChords.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowChordsOverlay((v) => !v)}
+                    className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      showChordsOverlay
+                        ? 'border-indigo-400/40 bg-indigo-400/15 text-indigo-200'
+                        : 'border-white/[0.1] bg-white/[0.04] text-slate-400 hover:text-white'
+                    }`}
+                    title="Show live chord symbols while playing"
+                  >
+                    <Music className="h-3 w-3" />
+                    <span className="hidden md:inline">Chords</span>
+                  </button>
+                )}
               </>
             )}
 
@@ -766,6 +934,23 @@ export const FallingNotesMode: React.FC = () => {
                 onChange={(e) => handleSeek(parseFloat(e.target.value))}
                 className="w-full"
               />
+              {frictionPoints.length > 0 && song.duration > 0 && (
+                <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2">
+                  {frictionPoints.map((pt, i) => {
+                    const pct = Math.max(
+                      0,
+                      Math.min(100, ((pt + 1.2) / (song.duration + 1.7)) * 100)
+                    );
+                    return (
+                      <span
+                        key={`${pt}-${i}`}
+                        style={{ left: `${pct}%` }}
+                        className="absolute -top-1.5 h-3 w-1 rounded-full bg-rose-400/80"
+                      />
+                    );
+                  })}
+                </div>
+              )}
             </div>
             <span className="w-9 text-right font-mono text-slate-400">
               {formatTime(song.duration)}
@@ -822,6 +1007,7 @@ export const FallingNotesMode: React.FC = () => {
                 <div className="flex flex-wrap gap-1">
                   {[
                     { id: 'all', label: 'All' },
+                    { id: 'cinematic', label: 'Cinematic' },
                     { id: 'classic-rock', label: 'Classics' },
                     { id: 'pop', label: 'Pop' },
                     { id: 'classical', label: 'Classical' },
@@ -837,9 +1023,11 @@ export const FallingNotesMode: React.FC = () => {
                       className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${difficultyFilter === f.id
                           ? f.id === 'pop'
                             ? 'bg-fuchsia-500/20 text-fuchsia-300 ring-1 ring-fuchsia-500/40'
-                            : f.id === 'classic-rock'
-                              ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
-                              : 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                            : f.id === 'cinematic'
+                              ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+                              : f.id === 'classic-rock'
+                                ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+                                : 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                           : 'bg-slate-900 text-slate-400 hover:text-slate-200'
                         }`}
                     >
@@ -937,6 +1125,44 @@ export const FallingNotesMode: React.FC = () => {
             )}
           </div>
 
+          {/* Live Harmonic Chord Pill (Top Center) */}
+          {showChordsOverlay && activeChord && (
+            <div className="pointer-events-none absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-indigo-400/35 bg-[#0b0e14]/88 px-3.5 py-1 text-xs shadow-lg backdrop-blur">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300/80">
+                Harmony
+              </span>
+              <span className="font-mono text-sm font-bold text-white">{activeChord.symbol}</span>
+              {upcomingChord && (
+                <span className="text-[11px] text-slate-400">
+                  → <span className="font-mono text-slate-200">{upcomingChord.symbol}</span>
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Live Flow Timing Pill */}
+          {practiceStyle === 'flow' && timingFeedback && (
+            <div
+              className={`pointer-events-none absolute bottom-5 left-1/2 z-10 -translate-x-1/2 rounded-full border px-3.5 py-1 text-xs font-semibold shadow-lg backdrop-blur ${
+                timingFeedback.grade === 'perfect'
+                  ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                  : timingFeedback.grade === 'good'
+                    ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                    : 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+              }`}
+            >
+              {timingFeedback.label}
+            </div>
+          )}
+
+          {/* Tempo Ladder Toast Banner */}
+          {ladderNotice && (
+            <div className="pointer-events-none absolute bottom-14 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-emerald-400/40 bg-[#0b0e14]/92 px-3.5 py-1.5 text-[11px] font-medium text-emerald-200 shadow-lg backdrop-blur">
+              <TrendingUp className="h-3.5 w-3.5 text-emerald-400" />
+              {ladderNotice}
+            </div>
+          )}
+
           {/* Wait Mode Prompt Pill */}
           {practiceStyle === 'wait' && isWaiting && waitingLabel && (
             <div className="pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 rounded-full border border-amber-400/60 bg-[#0b0e14]/90 px-4 py-1.5 text-xs font-semibold text-amber-300 shadow-lg backdrop-blur">
@@ -946,8 +1172,8 @@ export const FallingNotesMode: React.FC = () => {
 
           {/* Song Complete Modal Overlay */}
           {completedSummary && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/55 backdrop-blur-xs">
-              <div className="w-80 rounded-2xl border border-emerald-500/40 bg-[#131926] p-6 text-center shadow-2xl">
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+              <div className="w-full max-w-sm rounded-2xl border border-emerald-500/40 bg-[#131926] p-6 text-center shadow-2xl">
                 <CheckCircle2 className="mx-auto mb-2 h-10 w-10 text-emerald-400" />
                 <h3 className="text-lg font-bold text-white">Song Complete!</h3>
                 <p className="text-xs text-slate-400">{song.title}</p>
@@ -965,6 +1191,38 @@ export const FallingNotesMode: React.FC = () => {
                     <div className="text-[11px] text-slate-400">Notes Hit</div>
                   </div>
                 </div>
+
+                {completedSummary.perfectPct !== undefined && (
+                  <div className="mb-4 flex items-center justify-between rounded-xl border border-slate-800 bg-[#0b0e14] px-3 py-2 text-xs">
+                    <span className="text-slate-400">Timing Precision</span>
+                    <span className="font-mono font-semibold text-sky-300">
+                      {completedSummary.perfectPct}% Perfect
+                      {completedSummary.avgDeltaMs !== undefined
+                        ? ` · avg ${completedSummary.avgDeltaMs >= 0 ? '+' : ''}${completedSummary.avgDeltaMs}ms`
+                        : ''}
+                    </span>
+                  </div>
+                )}
+
+                {completedSummary.troubleSpots.length > 0 && (
+                  <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-left">
+                    <div className="text-[11px] font-semibold text-rose-200">
+                      Hardest Section Detected: {completedSummary.troubleSpots[0].label}
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-rose-200/80">
+                      {completedSummary.troubleSpots[0].eventCount} misses/hesitations — looping short sections at 75% builds muscle memory 3× faster.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleDrillTroubleSpot(completedSummary.troubleSpots[0])}
+                      className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-400 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
+                    >
+                      <TrendingUp className="h-3.5 w-3.5" />
+                      Drill {completedSummary.troubleSpots[0].label} (75% + Ladder)
+                    </button>
+                  </div>
+                )}
+
                 <button
                   onClick={() => resetSongState(-1.2, true)}
                   className="w-full rounded-xl bg-emerald-500 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"

@@ -26,6 +26,8 @@ interface FirestoreUserDoc {
   songScores: AccountProgressState['songScores'];
   sightReadingStats: AccountProgressState['sightReadingStats'];
   scalesChordsStats: AccountProgressState['scalesChordsStats'];
+  earTrainingStats: AccountProgressState['earTrainingStats'];
+  srsCards: AccountProgressState['srsCards'];
   practiceSessions: AccountProgressState['practiceSessions'];
   deletedCustomSongIds: string[];
   updatedAt: number;
@@ -92,6 +94,8 @@ export async function saveCloudProgress(
     songScores: progress.songScores,
     sightReadingStats: progress.sightReadingStats,
     scalesChordsStats: progress.scalesChordsStats,
+    earTrainingStats: progress.earTrainingStats,
+    srsCards: progress.srsCards,
     practiceSessions: progress.practiceSessions,
     deletedCustomSongIds: progress.deletedCustomSongIds.filter(isValidCustomSongId),
     updatedAt: progress.updatedAt || Date.now(),

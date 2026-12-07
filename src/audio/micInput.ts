@@ -35,6 +35,7 @@ export class MicInputEngine {
   private tracker = new PitchTracker(2, 5);
   private expectedMidis: number[] | undefined = undefined;
   private effectiveMode: 'mono' | 'poly' = 'poly';
+  private suppressUntilMs = 0;
   private config: MicEngineConfig = {
     mode: 'auto',
     noiseGateDb: -48,
@@ -60,6 +61,16 @@ export class MicInputEngine {
   public setContextHint(hint: { preferredMode?: 'mono' | 'poly'; expectedMidis?: number[] }): void {
     if (hint.preferredMode) this.effectiveMode = hint.preferredMode;
     this.expectedMidis = hint.expectedMidis;
+  }
+
+  /**
+   * Temporarily pauses pitch note intake (e.g. while an Ear Training audio prompt plays)
+   * so microphone users can hear prompts without self-triggering pitch detection.
+   */
+  public pauseDetectionFor(durationMs: number): void {
+    const until = performance.now() + Math.max(0, durationMs);
+    this.suppressUntilMs = Math.max(this.suppressUntilMs, until);
+    this.tracker.reset();
   }
 
   public isRunning(): boolean {
@@ -185,6 +196,16 @@ export class MicInputEngine {
 
   private processFrame(): void {
     if (!this.analyser || !this.ctx || !this.timeBuf || !this.freqBuf) return;
+
+    if (performance.now() < this.suppressUntilMs) {
+      this.onTelemetry?.({
+        rmsDb: -90,
+        level: 0,
+        detected: [],
+        isRunning: true,
+      });
+      return;
+    }
 
     this.analyser.getFloatTimeDomainData(this.timeBuf);
     const { db } = computeRmsDb(this.timeBuf);

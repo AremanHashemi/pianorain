@@ -14,6 +14,8 @@ service cloud.firestore {
           'songScores',
           'sightReadingStats',
           'scalesChordsStats',
+          'earTrainingStats',
+          'srsCards',
           'practiceSessions',
           'deletedCustomSongIds',
           'updatedAt'
@@ -30,6 +32,8 @@ service cloud.firestore {
         && data.sightReadingStats is map && data.sightReadingStats.size() <= 128
         && data.scalesChordsStats is map
         && data.scalesChordsStats.keys().hasOnly(['scales', 'progressions'])
+        && (!('earTrainingStats' in data) || (data.earTrainingStats is map && data.earTrainingStats.size() <= 200))
+        && (!('srsCards' in data) || (data.srsCards is map && data.srsCards.size() <= 300))
         && data.practiceSessions is list && data.practiceSessions.size() <= 300
         && data.deletedCustomSongIds is list && data.deletedCustomSongIds.size() <= 200;
     }

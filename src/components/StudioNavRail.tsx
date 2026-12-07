@@ -5,6 +5,7 @@ import {
   BookOpen,
   Compass,
   Disc3,
+  Ear,
   Music2,
   SlidersHorizontal,
   Sparkles,
@@ -13,7 +14,7 @@ import {
 import { useAuth } from '../store/AuthContext';
 import { usePiano, type AppMode } from '../store/PianoContext';
 
-const MODE_NAV: Array<{
+const LEARN_NAV: Array<{
   id: AppMode;
   label: string;
   shortLabel: string;
@@ -21,8 +22,17 @@ const MODE_NAV: Array<{
 }> = [
   { id: 'daily-guide', label: 'Daily Guide', shortLabel: 'Daily', icon: Compass },
   { id: 'falling-notes', label: 'Falling Notes', shortLabel: 'Songs', icon: Music2 },
-  { id: 'scales-chords', label: 'Scales & Chords', shortLabel: 'Scales', icon: Sparkles },
+  { id: 'scales-chords', label: 'Scales & Chords', shortLabel: 'Theory', icon: Sparkles },
   { id: 'sight-reading', label: 'Sight-Reading', shortLabel: 'Sight', icon: BookOpen },
+  { id: 'ear-training', label: 'Ear Training', shortLabel: 'Ear', icon: Ear },
+];
+
+const STUDIO_NAV: Array<{
+  id: AppMode;
+  label: string;
+  shortLabel: string;
+  icon: React.FC<{ className?: string }>;
+}> = [
   { id: 'free-play', label: 'Free Play', shortLabel: 'Free Play', icon: Disc3 },
   { id: 'progress', label: 'Progress', shortLabel: 'Progress', icon: BarChart3 },
 ];
@@ -78,40 +88,78 @@ export const StudioNavRail: React.FC = () => {
         </button>
 
         {/* Primary Mode Navigation */}
-        <nav className="space-y-1">
-          <div className="hidden px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500 lg:block">
-            Studio
-          </div>
-          {MODE_NAV.map((tab) => {
-            const Icon = tab.icon;
-            const active = mode === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                aria-label={tab.label}
-                aria-current={active ? 'page' : undefined}
-                title={tab.label}
-                onClick={() => setMode(tab.id)}
-                className={`group relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition-all lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:py-2.5 lg:text-xs ${
-                  active
-                    ? 'bg-emerald-400/12 text-emerald-200 ring-1 ring-emerald-400/25 shadow-sm'
-                    : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
-                }`}
-              >
-                {active && (
-                  <span className="absolute left-0 top-2 bottom-2 hidden w-0.5 rounded-r-full bg-emerald-400 lg:block" />
-                )}
-                <Icon
-                  className={`h-4 w-4 shrink-0 transition-colors ${
-                    active ? 'text-emerald-300' : 'text-slate-500 group-hover:text-slate-300'
+        <nav className="space-y-4">
+          <div className="space-y-1">
+            <div className="hidden px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500 lg:block">
+              Learn
+            </div>
+            {LEARN_NAV.map((tab) => {
+              const Icon = tab.icon;
+              const active = mode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-label={tab.label}
+                  aria-current={active ? 'page' : undefined}
+                  title={tab.label}
+                  onClick={() => setMode(tab.id)}
+                  className={`group relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition-all lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:py-2.5 lg:text-xs ${
+                    active
+                      ? 'bg-emerald-400/12 text-emerald-200 ring-1 ring-emerald-400/25 shadow-sm'
+                      : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
                   }`}
-                />
-                <span className="text-[10px] leading-none lg:hidden">{tab.shortLabel}</span>
-                <span className="hidden truncate lg:inline">{tab.label}</span>
-              </button>
-            );
-          })}
+                >
+                  {active && (
+                    <span className="absolute left-0 top-2 bottom-2 hidden w-0.5 rounded-r-full bg-emerald-400 lg:block" />
+                  )}
+                  <Icon
+                    className={`h-4 w-4 shrink-0 transition-colors ${
+                      active ? 'text-emerald-300' : 'text-slate-500 group-hover:text-slate-300'
+                    }`}
+                  />
+                  <span className="text-[10px] leading-none lg:hidden">{tab.shortLabel}</span>
+                  <span className="hidden truncate lg:inline">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="space-y-1 border-t border-white/[0.06] pt-3">
+            <div className="hidden px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500 lg:block">
+              Studio
+            </div>
+            {STUDIO_NAV.map((tab) => {
+              const Icon = tab.icon;
+              const active = mode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-label={tab.label}
+                  aria-current={active ? 'page' : undefined}
+                  title={tab.label}
+                  onClick={() => setMode(tab.id)}
+                  className={`group relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition-all lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:py-2.5 lg:text-xs ${
+                    active
+                      ? 'bg-emerald-400/12 text-emerald-200 ring-1 ring-emerald-400/25 shadow-sm'
+                      : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
+                  }`}
+                >
+                  {active && (
+                    <span className="absolute left-0 top-2 bottom-2 hidden w-0.5 rounded-r-full bg-emerald-400 lg:block" />
+                  )}
+                  <Icon
+                    className={`h-4 w-4 shrink-0 transition-colors ${
+                      active ? 'text-emerald-300' : 'text-slate-500 group-hover:text-slate-300'
+                    }`}
+                  />
+                  <span className="text-[10px] leading-none lg:hidden">{tab.shortLabel}</span>
+                  <span className="hidden truncate lg:inline">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </nav>
       </div>
 

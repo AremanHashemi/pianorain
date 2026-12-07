@@ -5,12 +5,14 @@ import type {
   ChordProgMasteryRecord,
   DailyProgressState,
   DeviceSettings,
+  EarTrainingStatRecord,
   PracticeSessionRecord,
   ProgressBackupPayload,
   ScaleMasteryRecord,
   ScalesChordsStats,
   SightReadingNoteStat,
   SongScoreRecord,
+  SrsCard,
 } from '../types/progress';
 
 export const LEGACY_STORAGE_KEY = 'pianorain_studio_v1';
@@ -36,8 +38,17 @@ const VALID_SESSION_MODES = new Set([
   'falling-notes',
   'scales-chords',
   'sight-reading',
+  'ear-training',
   'free-play',
 ]);
+const VALID_SRS_KINDS = new Set<SrsCard['kind']>([
+  'sight-reading',
+  'ear-training',
+  'scale',
+  'progression',
+]);
+const MAX_EAR_STATS = 200;
+const MAX_SRS_CARDS = 300;
 
 export function isSafeObjectKey(key: string): boolean {
   return (
@@ -189,6 +200,8 @@ export function createEmptyAccountProgress(updatedAt = 0): AccountProgressState 
       scales: {},
       progressions: {},
     },
+    earTrainingStats: {},
+    srsCards: {},
     practiceSessions: [],
     customSongs: [],
     deletedCustomSongIds: [],
@@ -213,6 +226,8 @@ export function hasMeaningfulProgress(state: AccountProgressState): boolean {
     Object.keys(state.sightReadingStats).length > 0 ||
     Object.keys(state.scalesChordsStats.scales).length > 0 ||
     Object.keys(state.scalesChordsStats.progressions).length > 0 ||
+    Object.keys(state.earTrainingStats).length > 0 ||
+    Object.keys(state.srsCards).length > 0 ||
     state.practiceSessions.length > 0 ||
     state.customSongs.length > 0
   );
@@ -429,6 +444,46 @@ export function sanitizeAccountProgress(raw: unknown): AccountProgressState {
     ? Array.from(new Set(obj.deletedCustomSongIds.filter(isValidCustomSongId))).slice(0, MAX_DELETED_SONG_IDS)
     : [];
 
+  const earTrainingStats: Record<string, EarTrainingStatRecord> = {};
+  if (obj.earTrainingStats && typeof obj.earTrainingStats === 'object') {
+    for (const [k, rec] of Object.entries(obj.earTrainingStats).slice(0, MAX_EAR_STATS)) {
+      if (isSafeObjectKey(k) && rec && typeof rec === 'object') {
+        earTrainingStats[k] = {
+          hits: Math.max(0, Math.round(Number(rec.hits) || 0)),
+          misses: Math.max(0, Math.round(Number(rec.misses) || 0)),
+          lastPracticedAt: Math.max(0, Number(rec.lastPracticedAt) || 0),
+        };
+      }
+    }
+  }
+
+  const srsCards: Record<string, SrsCard> = {};
+  if (obj.srsCards && typeof obj.srsCards === 'object') {
+    for (const [k, card] of Object.entries(obj.srsCards).slice(0, MAX_SRS_CARDS)) {
+      if (
+        isSafeObjectKey(k) &&
+        card &&
+        typeof card === 'object' &&
+        VALID_SRS_KINDS.has(card.kind as SrsCard['kind'])
+      ) {
+        const avgRx = Number(card.avgReactionMs);
+        srsCards[k] = {
+          id: typeof card.id === 'string' && card.id.length > 0 && card.id.length <= 128 ? card.id : k,
+          kind: card.kind as SrsCard['kind'],
+          label: String(card.label || k).slice(0, 120),
+          easeFactor: Number(clampFinite(card.easeFactor, 1.3, 2.8, 2.5).toFixed(2)),
+          intervalDays: Math.round(clampFinite(card.intervalDays, 0, 365, 0)),
+          repetitions: Math.round(clampFinite(card.repetitions, 0, 1000, 0)),
+          dueAt: Math.max(0, Number(card.dueAt) || 0),
+          ...(Number.isFinite(avgRx) && avgRx > 0
+            ? { avgReactionMs: Math.round(clampFinite(avgRx, 100, 15000, 1000)) }
+            : {}),
+          lastQuality: Math.round(clampFinite(card.lastQuality, 0, 5, 0)),
+        };
+      }
+    }
+  }
+
   return {
     schemaVersion: 1,
     dailyProgress: {
@@ -449,6 +504,8 @@ export function sanitizeAccountProgress(raw: unknown): AccountProgressState {
     songScores,
     sightReadingStats,
     scalesChordsStats: { scales, progressions },
+    earTrainingStats,
+    srsCards,
     practiceSessions,
     customSongs,
     deletedCustomSongIds,
@@ -567,6 +624,43 @@ export function mergeAccountProgress(
     }
   }
 
+  // Ear training stats: deterministic Math.max per item
+  const earTrainingStats: Record<string, EarTrainingStatRecord> = {};
+  for (const key of uniqueStrings(
+    Object.keys(local.earTrainingStats ?? {}),
+    Object.keys(remote.earTrainingStats ?? {})
+  ).slice(0, MAX_EAR_STATS)) {
+    const a = local.earTrainingStats?.[key];
+    const b = remote.earTrainingStats?.[key];
+    if (a && b) {
+      earTrainingStats[key] = {
+        hits: Math.max(a.hits, b.hits),
+        misses: Math.max(a.misses, b.misses),
+        lastPracticedAt: Math.max(a.lastPracticedAt, b.lastPracticedAt),
+      };
+    } else if (a || b) {
+      earTrainingStats[key] = { ...(a ?? b) };
+    }
+  }
+
+  // SRS cards: prefer higher repetitions / later dueAt
+  const srsCards: Record<string, SrsCard> = {};
+  for (const key of uniqueStrings(
+    Object.keys(local.srsCards ?? {}),
+    Object.keys(remote.srsCards ?? {})
+  ).slice(0, MAX_SRS_CARDS)) {
+    const a = local.srsCards?.[key];
+    const b = remote.srsCards?.[key];
+    if (a && b) {
+      srsCards[key] =
+        a.dueAt > b.dueAt || (a.dueAt === b.dueAt && a.repetitions >= b.repetitions)
+          ? { ...a }
+          : { ...b };
+    } else if (a || b) {
+      srsCards[key] = { ...(a ?? b) };
+    }
+  }
+
   // Practice sessions: union by unique ID, sorted newest-first
   const sessionMap = new Map<string, PracticeSessionRecord>();
   for (const s of [...remote.practiceSessions, ...local.practiceSessions]) {
@@ -611,6 +705,8 @@ export function mergeAccountProgress(
     songScores,
     sightReadingStats,
     scalesChordsStats: { scales, progressions },
+    earTrainingStats,
+    srsCards,
     practiceSessions,
     customSongs: Array.from(songMap.values()),
     deletedCustomSongIds: Array.from(deletedSet),

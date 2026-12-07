@@ -102,7 +102,7 @@ export const WaterfallCanvas: React.FC<WaterfallCanvasProps> = ({
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, width, height);
 
-      const hitLineY = height - 6;
+      const hitLineY = height - 2;
       const pxPerSec = hitLineY / lookaheadSec;
       const curTime = currentTimeRef.current;
 

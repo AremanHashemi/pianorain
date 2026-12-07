@@ -8,6 +8,7 @@ export type PracticeSessionMode =
   | 'falling-notes'
   | 'scales-chords'
   | 'sight-reading'
+  | 'ear-training'
   | 'free-play';
 
 export interface SongScoreRecord {
@@ -20,6 +21,24 @@ export interface SongScoreRecord {
 export interface SightReadingNoteStat {
   hits: number;
   misses: number;
+}
+
+export interface EarTrainingStatRecord {
+  hits: number;
+  misses: number;
+  lastPracticedAt: number;
+}
+
+export interface SrsCard {
+  id: string;
+  kind: 'sight-reading' | 'ear-training' | 'scale' | 'progression';
+  label: string;
+  easeFactor: number;
+  intervalDays: number;
+  repetitions: number;
+  dueAt: number;
+  avgReactionMs?: number;
+  lastQuality: number;
 }
 
 export interface DailyProgressState {
@@ -89,6 +108,8 @@ export interface AccountProgressState {
   songScores: Record<string, SongScoreRecord>;
   sightReadingStats: Record<number, SightReadingNoteStat>;
   scalesChordsStats: ScalesChordsStats;
+  earTrainingStats: Record<string, EarTrainingStatRecord>;
+  srsCards: Record<string, SrsCard>;
   practiceSessions: PracticeSessionRecord[];
   customSongs: SongData[];
   deletedCustomSongIds: string[];

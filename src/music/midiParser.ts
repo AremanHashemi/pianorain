@@ -1,7 +1,7 @@
 import { Midi } from '@tonejs/midi';
 
 export type SongDifficulty = 'beginner' | 'early' | 'intermediate' | 'advanced';
-export type SongGenre = 'classic-rock' | 'pop' | 'classical' | 'traditional' | 'custom';
+export type SongGenre = 'classic-rock' | 'cinematic' | 'pop' | 'classical' | 'traditional' | 'custom';
 
 export interface SongNote {
   id: string;

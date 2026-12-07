@@ -29,6 +29,10 @@ const MODE_HEADER: Record<AppMode, { title: string; subtitle: string }> = {
     title: 'Sight-Reading Studio',
     subtitle: 'Grand staff note recognition & real-time pitch accuracy',
   },
+  'ear-training': {
+    title: 'Ear Training Studio',
+    subtitle: 'Interval, chord & melody recognition by ear',
+  },
   'free-play': {
     title: 'Free Play Studio',
     subtitle: 'Live chord inspector, metronome & MIDI take recorder',
