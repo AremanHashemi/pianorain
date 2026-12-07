@@ -1,0 +1,115 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import App from '../App';
+
+// Mock ResizeObserver and Canvas 2D context for jsdom
+class MockResizeObserver {
+  observe() { }
+  unobserve() { }
+  disconnect() { }
+}
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', MockResizeObserver);
+  HTMLCanvasElement.prototype.getContext = vi.fn().mockReturnValue({
+    save: vi.fn(),
+    restore: vi.fn(),
+    scale: vi.fn(),
+    fillRect: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    quadraticCurveTo: vi.fn(),
+    closePath: vi.fn(),
+    fill: vi.fn(),
+    stroke: vi.fn(),
+    arc: vi.fn(),
+    fillText: vi.fn(),
+    createLinearGradient: vi.fn().mockReturnValue({ addColorStop: vi.fn() }),
+    createRadialGradient: vi.fn().mockReturnValue({ addColorStop: vi.fn() }),
+  });
+});
+
+describe('PianoRain App Integration', () => {
+  it('renders Daily Guide, progression bonuses, learning tracks, and 61-key Interactive Piano Keyboard', () => {
+    render(<App />);
+    expect(screen.getByText('PianoRain')).toBeTruthy();
+    expect(screen.getByText(/Daily Piano Path · Day 1/i)).toBeTruthy();
+    expect(screen.getByText(/Today's Daily Lesson Bonuses/i)).toBeTruthy();
+    expect(screen.getByText(/Choose Your Learning Track/i)).toBeTruthy();
+    expect(screen.getByText('Complete 34-Day Path')).toBeTruthy();
+
+    // Switch to Blues & Jazz elective track and verify roadmap filters cleanly
+    fireEvent.click(screen.getByRole('button', { name: /Blues & Jazz/i }));
+    expect(screen.getByText('Blues, Jazz & Improv Track')).toBeTruthy();
+    expect(screen.getByText(/Unit 6 · Blues, Jazz & Improvisation Lab/i)).toBeTruthy();
+
+    // Switch back to All 34 Days
+    fireEvent.click(screen.getByRole('button', { name: /All 34 Days/i }));
+    expect(screen.getByText('Complete 34-Day Path')).toBeTruthy();
+
+    expect(screen.getByRole('region', { name: 'Interactive Piano Keyboard' })).toBeTruthy();
+    const keys = document.querySelectorAll('[data-midi]');
+    expect(keys.length).toBe(61);
+  });
+
+  it('completes a daily lesson step, unlocks daily bonus claim, and deep-links to Falling Notes', () => {
+    render(<App />);
+
+    // Complete Step 1 of Day 1 -> unlocks Daily Practice Chest bonus
+    const markDoneButtons = screen.getAllByRole('button', { name: 'Mark Done' });
+    fireEvent.click(markDoneButtons[0]);
+
+    const claimBtn = screen.getByRole('button', { name: 'Claim Bonus' });
+    fireEvent.click(claimBtn);
+    expect(screen.getByText('Claimed')).toBeTruthy();
+
+    // Launch Day 1 Step 2 (Mary Had a Little Lamb) directly into Falling Notes with Active Lesson Banner
+    const practiceBtns = screen.getAllByRole('button', { name: /Practice Now/i });
+    fireEvent.click(practiceBtns[0]);
+    expect(screen.getByText('Song Library')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Complete Step/i })).toBeTruthy();
+  });
+
+  it('switches cleanly across all studio modes and opens Mic Calibration modal', () => {
+    render(<App />);
+
+    // 1. Falling Notes + Olivia Rodrigo Pop pack
+    fireEvent.click(screen.getByRole('button', { name: /Falling Notes/i }));
+    expect(screen.getByText('Song Library')).toBeTruthy();
+    expect(screen.getAllByText(/drivers license/i).length).toBeGreaterThan(0);
+
+    // 2. Scales & Chords
+    fireEvent.click(screen.getByRole('button', { name: /Scales & Chords/i }));
+    expect(screen.getByText('Scales & Chords Studio')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Chords & Progressions/i }));
+    expect(screen.getByText(/Chord Progression Play-Through/i)).toBeTruthy();
+
+    // 3. Sight-Reading
+    fireEvent.click(screen.getByRole('button', { name: /Sight-Reading/i }));
+    expect(screen.getByText('Sight-Reading & Sheet Music Studio')).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Musical Grand Staff' })).toBeTruthy();
+
+    // 4. Free Play Studio & Live Chord Detection via QWERTY keyboard (Q=C4, E=E4, T=G4)
+    fireEvent.click(screen.getByRole('button', { name: /Free Play/i }));
+    expect(screen.getByText('Live Chord & Pitch Inspector')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'q' });
+    fireEvent.keyDown(window, { key: 'e' });
+    fireEvent.keyDown(window, { key: 't' });
+    expect(screen.getByText('C Major')).toBeTruthy();
+    fireEvent.keyUp(window, { key: 'q' });
+    fireEvent.keyUp(window, { key: 'e' });
+    fireEvent.keyUp(window, { key: 't' });
+
+    // 5. Spotify Piano Match tab & direct Play Now launch
+    fireEvent.click(screen.getByRole('button', { name: /Spotify/i }));
+    expect(screen.getByText('Spotify Piano Match')).toBeTruthy();
+    expect(screen.getAllByText(/Piano Man/i).length).toBeGreaterThan(0);
+
+    // 6. Mic Calibration Modal
+    fireEvent.click(screen.getByRole('button', { name: /Tune/i }));
+    expect(screen.getByText('Digital Piano Microphone Setup & Calibration')).toBeTruthy();
+    expect(screen.getByText(/Echo-Guard/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  });
+});

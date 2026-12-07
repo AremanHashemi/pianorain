@@ -1,0 +1,777 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Award,
+  CalendarDays,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Compass,
+  Flame,
+  Gift,
+  Lightbulb,
+  Lock,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Trophy,
+  Unlock,
+  Zap,
+} from 'lucide-react';
+import {
+  ALL_UNITS,
+  DAILY_CURRICULUM,
+  evaluateAchievements,
+  getDailyBonusesForDate,
+  getLessonsForTrack,
+  getRankForXp,
+  getRecentDateKeys,
+  getStreakMultiplier,
+  getTodayDateKey,
+  isLessonUnlockedInTrack,
+  LEARNING_TRACKS,
+  type LearningTrackId,
+  UNIT_METADATA,
+} from '../../music/curriculum';
+import { usePiano } from '../../store/PianoContext';
+
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const TRACK_STORAGE_KEY = 'pianorain:selected-track';
+
+const UNIT_TITLE_COLORS: Record<string, string> = {
+  emerald: 'text-emerald-300',
+  indigo: 'text-indigo-300',
+  amber: 'text-amber-300',
+  fuchsia: 'text-fuchsia-300',
+  violet: 'text-violet-300',
+  sky: 'text-sky-300',
+  rose: 'text-rose-300',
+};
+
+const TRACK_PILL_STYLES: Record<
+  string,
+  { active: string; badge: string; dot: string }
+> = {
+  emerald: {
+    active: 'border-emerald-400/70 bg-emerald-500/15 text-emerald-200 shadow-sm shadow-emerald-500/10',
+    badge: 'bg-emerald-500/20 text-emerald-300',
+    dot: 'bg-emerald-400',
+  },
+  fuchsia: {
+    active: 'border-fuchsia-400/70 bg-fuchsia-500/15 text-fuchsia-200 shadow-sm shadow-fuchsia-500/10',
+    badge: 'bg-fuchsia-500/20 text-fuchsia-300',
+    dot: 'bg-fuchsia-400',
+  },
+  amber: {
+    active: 'border-amber-400/70 bg-amber-500/15 text-amber-200 shadow-sm shadow-amber-500/10',
+    badge: 'bg-amber-500/20 text-amber-300',
+    dot: 'bg-amber-400',
+  },
+  sky: {
+    active: 'border-sky-400/70 bg-sky-500/15 text-sky-200 shadow-sm shadow-sky-500/10',
+    badge: 'bg-sky-500/20 text-sky-300',
+    dot: 'bg-sky-400',
+  },
+};
+
+function readInitialTrack(): LearningTrackId {
+  try {
+    const raw = window.localStorage.getItem(TRACK_STORAGE_KEY);
+    if (raw === 'all' || raw === 'pop' || raw === 'classical' || raw === 'jazz') {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'all';
+}
+
+export const DailyGuideMode: React.FC = () => {
+  const {
+    dailyProgress,
+    launchLessonStep,
+    completeLessonStep,
+    claimDailyBonus,
+    setUnlockAllLessons,
+    resetDailyProgress,
+    setKeyHints,
+    setPitchContextHint,
+  } = usePiano();
+
+  useEffect(() => {
+    setKeyHints(new Map());
+    setPitchContextHint({ preferredMode: 'poly' });
+  }, [setKeyHints, setPitchContextHint]);
+
+  const completedLessonsSet = useMemo(
+    () => new Set(dailyProgress.completedLessonIds),
+    [dailyProgress.completedLessonIds]
+  );
+  const completedStepsSet = useMemo(
+    () => new Set(dailyProgress.completedStepIds),
+    [dailyProgress.completedStepIds]
+  );
+  const claimedBonusesSet = useMemo(
+    () => new Set(dailyProgress.claimedBonusIds),
+    [dailyProgress.claimedBonusIds]
+  );
+
+  const [selectedTrack, setSelectedTrack] = useState<LearningTrackId>(() => readInitialTrack());
+
+  const handleSelectTrack = (trackId: LearningTrackId) => {
+    setSelectedTrack(trackId);
+    try {
+      window.localStorage.setItem(TRACK_STORAGE_KEY, trackId);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const trackMeta = useMemo(
+    () => LEARNING_TRACKS.find((t) => t.id === selectedTrack) ?? LEARNING_TRACKS[0],
+    [selectedTrack]
+  );
+
+  const trackLessons = useMemo(() => getLessonsForTrack(selectedTrack), [selectedTrack]);
+
+  // Determine the user's current active lesson in the selected track (first incomplete day, or last)
+  const currentActiveLesson = useMemo(() => {
+    return (
+      trackLessons.find((l) => !completedLessonsSet.has(l.id)) ??
+      trackLessons[trackLessons.length - 1] ??
+      DAILY_CURRICULUM[0]
+    );
+  }, [trackLessons, completedLessonsSet]);
+
+  const [selectedLessonId, setSelectedLessonId] = useState<string>(currentActiveLesson.id);
+
+  // Keep selected lesson synced if user switches tracks or resets progress
+  useEffect(() => {
+    if (!trackLessons.some((l) => l.id === selectedLessonId)) {
+      setSelectedLessonId(currentActiveLesson.id);
+    }
+  }, [selectedLessonId, trackLessons, currentActiveLesson.id]);
+
+  const selectedLesson = useMemo(
+    () => trackLessons.find((l) => l.id === selectedLessonId) ?? currentActiveLesson,
+    [selectedLessonId, trackLessons, currentActiveLesson]
+  );
+
+  const todayKey = getTodayDateKey();
+  const recentDates = useMemo(() => getRecentDateKeys(7), []);
+  const practicedDatesSet = useMemo(
+    () => new Set(dailyProgress.practiceDates),
+    [dailyProgress.practiceDates]
+  );
+
+  const rankInfo = useMemo(() => getRankForXp(dailyProgress.totalXp), [dailyProgress.totalXp]);
+  const streakMult = getStreakMultiplier(Math.max(1, dailyProgress.currentStreak));
+  const dailyBonuses = useMemo(() => getDailyBonusesForDate(todayKey), [todayKey]);
+
+  const todayStepsCount = (dailyProgress.dailyStepsCompleted[todayKey] ?? []).length;
+  const todayLessonsCount = (dailyProgress.dailyLessonsCompleted[todayKey] ?? []).length;
+
+  const achievements = useMemo(
+    () =>
+      evaluateAchievements({
+        completedLessonIds: dailyProgress.completedLessonIds,
+        completedStepIds: dailyProgress.completedStepIds,
+        bestStreak: dailyProgress.bestStreak,
+        totalXp: dailyProgress.totalXp,
+      }),
+    [dailyProgress]
+  );
+
+  const isLessonUnlocked = (lessonId: string): boolean => {
+    const lesson = trackLessons.find((l) => l.id === lessonId);
+    if (!lesson) return false;
+    return isLessonUnlockedInTrack(
+      lesson,
+      trackLessons,
+      completedLessonsSet,
+      dailyProgress.unlockAllLessons
+    );
+  };
+
+  const handleContinueToday = () => {
+    const nextStep =
+      currentActiveLesson.steps.find((s) => !completedStepsSet.has(s.id)) ??
+      currentActiveLesson.steps[0];
+    if (nextStep) {
+      launchLessonStep(currentActiveLesson.id, nextStep.id);
+    }
+  };
+
+  const trackCompletedCount = useMemo(
+    () => trackLessons.filter((l) => completedLessonsSet.has(l.id)).length,
+    [trackLessons, completedLessonsSet]
+  );
+
+  const overallPct = Math.round(
+    (trackCompletedCount / Math.max(1, trackLessons.length)) * 100
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0c1018] p-4 sm:p-6">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
+        {/* Hero Progression Row */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* Pianist Rank & Curriculum Progress */}
+          <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-gradient-to-br from-[#131a28] via-[#121723] to-[#0f1420] p-5 lg:col-span-7">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                    <Trophy className="h-3 w-3" />
+                    Level {rankInfo.current.level}
+                  </span>
+                  <span className={`text-sm font-bold ${rankInfo.current.badgeColor}`}>
+                    {rankInfo.current.title}
+                  </span>
+                </div>
+                <h1 className="mt-2 text-xl font-bold text-white">
+                  Daily Piano Path · Day {currentActiveLesson.day}
+                </h1>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  {trackMeta.tagline}.
+                </p>
+              </div>
+
+              <button
+                onClick={handleContinueToday}
+                className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition-all hover:bg-emerald-400"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                Continue Day {currentActiveLesson.day}
+              </button>
+            </div>
+
+            {/* XP & Overall Progress Bars */}
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="rounded-xl border border-slate-800/80 bg-[#0b0e14]/80 p-3">
+                <div className="mb-1.5 flex items-center justify-between text-xs">
+                  <span className="flex items-center gap-1 font-semibold text-amber-300">
+                    <Zap className="h-3.5 w-3.5" />
+                    {dailyProgress.totalXp.toLocaleString()} XP
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    {rankInfo.next
+                      ? `${rankInfo.xpToNext} XP to ${rankInfo.next.title}`
+                      : 'Max Rank Reached!'}
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-300"
+                    style={{ width: `${rankInfo.progressPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-800/80 bg-[#0b0e14]/80 p-3">
+                <div className="mb-1.5 flex items-center justify-between text-xs">
+                  <span className="flex items-center gap-1 font-semibold text-emerald-300">
+                    <Compass className="h-3.5 w-3.5" />
+                    {selectedTrack === 'all' ? 'Path Mastery' : trackMeta.shortTitle}
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {trackCompletedCount}/{trackLessons.length} Days ({overallPct}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-indigo-400 transition-all duration-300"
+                    style={{ width: `${overallPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Daily Streak & 7-Day Activity Card */}
+          <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#131823] p-5 lg:col-span-5">
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`flex h-12 w-12 items-center justify-center rounded-2xl ${
+                    dailyProgress.currentStreak > 0
+                      ? 'bg-amber-500/20 text-amber-400 ring-1 ring-amber-500/40'
+                      : 'bg-slate-800 text-slate-500'
+                  }`}
+                >
+                  <Flame className="h-6 w-6" />
+                </div>
+                <div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-mono text-2xl font-bold text-white">
+                      {dailyProgress.currentStreak}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-300">Day Streak</span>
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Best: {dailyProgress.bestStreak} day{dailyProgress.bestStreak === 1 ? '' : 's'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-right">
+                <div className="font-mono text-xs font-bold text-amber-300">{streakMult}x XP</div>
+                <div className="text-[10px] text-amber-200/70">Streak Boost</div>
+              </div>
+            </div>
+
+            {/* 7-Day Activity Dots */}
+            <div className="mt-4 rounded-xl border border-slate-800 bg-[#0b0e14] p-3">
+              <div className="mb-2 flex items-center justify-between text-[11px] text-slate-400">
+                <span className="flex items-center gap-1">
+                  <CalendarDays className="h-3.5 w-3.5 text-emerald-400" />
+                  Last 7 Days
+                </span>
+                <span>3+ days = 1.25x · 7+ days = 2x XP</span>
+              </div>
+              <div className="grid grid-cols-7 gap-1.5">
+                {recentDates.map((dateKey) => {
+                  const dt = new Date(`${dateKey}T12:00:00`);
+                  const dayLabel = WEEKDAY_SHORT[dt.getDay()];
+                  const practiced = practicedDatesSet.has(dateKey);
+                  const isToday = dateKey === todayKey;
+                  return (
+                    <div key={dateKey} className="flex flex-col items-center gap-1">
+                      <div
+                        className={`flex h-7 w-7 items-center justify-center rounded-lg text-[10px] font-bold transition-colors ${
+                          practiced
+                            ? 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/30'
+                            : isToday
+                              ? 'border border-dashed border-amber-400/70 bg-amber-500/10 text-amber-300'
+                              : 'bg-slate-800/70 text-slate-500'
+                        }`}
+                      >
+                        {practiced ? '✓' : dt.getDate()}
+                      </div>
+                      <span
+                        className={`text-[9px] font-medium ${
+                          isToday ? 'text-amber-300' : 'text-slate-500'
+                        }`}
+                      >
+                        {dayLabel}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Daily Lesson Bonuses Strip */}
+        <div className="rounded-2xl border border-slate-800 bg-[#131823] p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+              <Gift className="h-4 w-4" />
+              Today&apos;s Daily Lesson Bonuses
+            </h2>
+            <span className="text-[11px] text-slate-400">
+              Resets daily · Streak multiplier ({streakMult}x) applies on claim!
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {dailyBonuses.map((quest) => {
+              const progress =
+                quest.kind === 'checkin'
+                  ? Math.min(quest.targetCount, todayStepsCount)
+                  : quest.kind === 'steps'
+                    ? Math.min(quest.targetCount, todayStepsCount)
+                    : Math.min(quest.targetCount, todayLessonsCount);
+              const ready = progress >= quest.targetCount;
+              const claimed = claimedBonusesSet.has(quest.id);
+              const boostedXp = Math.round(quest.xpReward * streakMult);
+
+              return (
+                <div
+                  key={quest.id}
+                  className={`flex flex-col justify-between rounded-xl border p-3.5 transition-all ${
+                    claimed
+                      ? 'border-emerald-500/30 bg-emerald-500/5'
+                      : ready
+                        ? 'border-amber-400/60 bg-amber-500/10 shadow-md shadow-amber-500/10'
+                        : 'border-slate-800 bg-[#0b0e14]'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="text-xs font-bold text-white">{quest.title}</div>
+                      <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                        +{boostedXp} XP
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-400">{quest.description}</p>
+                  </div>
+
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    <div className="flex-1">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            claimed || ready ? 'bg-emerald-400' : 'bg-amber-400/70'
+                          }`}
+                          style={{
+                            width: `${Math.round((progress / quest.targetCount) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                      <div className="mt-1 font-mono text-[10px] text-slate-500">
+                        {progress}/{quest.targetCount} complete
+                      </div>
+                    </div>
+
+                    {claimed ? (
+                      <span className="flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Claimed
+                      </span>
+                    ) : ready ? (
+                      <button
+                        onClick={() => claimDailyBonus(quest.id)}
+                        className="rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 shadow hover:bg-amber-300"
+                      >
+                        Claim Bonus
+                      </button>
+                    ) : (
+                      <span className="rounded-lg border border-slate-800 px-2.5 py-1 text-[10px] font-medium text-slate-500">
+                        In Progress
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Elective Learning Track Selector */}
+        <div className="rounded-2xl border border-slate-800 bg-[#131823] p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-300">
+              <Compass className="h-4 w-4 text-emerald-400" />
+              Choose Your Learning Track
+            </h2>
+            <span className="text-[11px] text-slate-400">
+              Core Units 1–2 are shared · Switch tracks anytime without losing progress
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {LEARNING_TRACKS.map((track) => {
+              const active = selectedTrack === track.id;
+              const lessonsInTrack = getLessonsForTrack(track.id);
+              const doneInTrack = lessonsInTrack.filter((l) =>
+                completedLessonsSet.has(l.id)
+              ).length;
+              const style = TRACK_PILL_STYLES[track.accent] ?? TRACK_PILL_STYLES.emerald;
+              return (
+                <button
+                  key={track.id}
+                  type="button"
+                  onClick={() => handleSelectTrack(track.id)}
+                  className={`flex flex-col justify-between rounded-xl border p-3 text-left transition-all ${
+                    active
+                      ? style.active
+                      : 'border-slate-800 bg-[#0b0e14] text-slate-300 hover:border-slate-700 hover:bg-[#111622]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-xs font-bold">
+                      <span className={`h-2 w-2 rounded-full ${style.dot}`} />
+                      {track.shortTitle}
+                    </span>
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                        active ? style.badge : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {doneInTrack}/{lessonsInTrack.length}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">
+                    {track.tagline}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Main 2-Column Progressive Curriculum Roadmap + Selected Lesson Detail */}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* Left: Progressive Roadmap */}
+          <div className="rounded-2xl border border-slate-800 bg-[#131823] p-4 lg:col-span-5">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                {trackMeta.title}
+              </h2>
+              <button
+                onClick={() => setUnlockAllLessons(!dailyProgress.unlockAllLessons)}
+                className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-medium transition-colors ${
+                  dailyProgress.unlockAllLessons
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                    : 'border-slate-700 bg-slate-800/70 text-slate-400 hover:text-slate-200'
+                }`}
+                title="Allow jumping ahead to any day"
+              >
+                {dailyProgress.unlockAllLessons ? (
+                  <Unlock className="h-3 w-3" />
+                ) : (
+                  <Lock className="h-3 w-3" />
+                )}
+                {dailyProgress.unlockAllLessons ? 'All Unlocked' : 'Unlock All'}
+              </button>
+            </div>
+
+            <div className="max-h-[480px] space-y-4 overflow-y-auto pr-1">
+              {ALL_UNITS.map((unitNum) => {
+                const unitMeta = UNIT_METADATA[unitNum];
+                const unitLessons = trackLessons.filter((l) => l.unit === unitNum);
+                if (unitLessons.length === 0) return null;
+                const unitTitleColor = UNIT_TITLE_COLORS[unitMeta.accent] ?? 'text-emerald-300';
+                return (
+                  <div key={unitNum}>
+                    <div className="mb-2 px-1">
+                      <div className={`text-[11px] font-bold ${unitTitleColor}`}>
+                        {unitMeta.title}
+                      </div>
+                      <div className="text-[10px] text-slate-500">{unitMeta.subtitle}</div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {unitLessons.map((lesson) => {
+                        const unlocked = isLessonUnlocked(lesson.id);
+                        const done = completedLessonsSet.has(lesson.id);
+                        const isSelected = selectedLesson.id === lesson.id;
+                        const isCurrent = currentActiveLesson.id === lesson.id;
+                        const stepsDone = lesson.steps.filter((s) =>
+                          completedStepsSet.has(s.id)
+                        ).length;
+
+                        return (
+                          <button
+                            key={lesson.id}
+                            type="button"
+                            disabled={!unlocked}
+                            onClick={() => setSelectedLessonId(lesson.id)}
+                            className={`flex w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                              isSelected
+                                ? 'border-emerald-500/60 bg-emerald-500/12 shadow-sm'
+                                : unlocked
+                                  ? 'border-slate-800/80 bg-[#0d111a] hover:border-slate-700 hover:bg-[#141a27]'
+                                  : 'cursor-not-allowed border-slate-800/40 bg-[#0b0e14]/50 opacity-55'
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <div
+                                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold ${
+                                  done
+                                    ? 'bg-emerald-500 text-slate-950'
+                                    : isCurrent
+                                      ? 'bg-amber-400 text-slate-950'
+                                      : unlocked
+                                        ? 'bg-slate-800 text-slate-200'
+                                        : 'bg-slate-900 text-slate-600'
+                                }`}
+                              >
+                                {done ? '✓' : unlocked ? lesson.day : <Lock className="h-3 w-3" />}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="truncate text-xs font-semibold text-white">
+                                    Day {lesson.day}: {lesson.title}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-slate-400">
+                                  {stepsDone}/{lesson.steps.length} steps · {lesson.estimatedMinutes} min
+                                </div>
+                              </div>
+                            </div>
+                            <ChevronRight
+                              className={`h-4 w-4 shrink-0 ${
+                                isSelected ? 'text-emerald-400' : 'text-slate-600'
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Right: Selected Day Lesson Card */}
+          <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#131823] p-5 lg:col-span-7">
+            <div>
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-300">
+                      DAY {selectedLesson.day}
+                    </span>
+                    <span className="text-[11px] text-slate-400">{selectedLesson.unitTitle}</span>
+                  </div>
+                  <h2 className="mt-1.5 text-lg font-bold text-white">{selectedLesson.title}</h2>
+                  <p className="mt-0.5 text-xs text-slate-400">{selectedLesson.subtitle}</p>
+
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {selectedLesson.skills.map((skill) => (
+                      <span
+                        key={skill}
+                        className="rounded-full border border-slate-700 bg-[#0b0e14] px-2.5 py-0.5 text-[10px] font-medium text-slate-300"
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-col items-end gap-1 text-right">
+                  <span className="flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1 font-mono text-xs font-bold text-amber-300">
+                    <Sparkles className="h-3.5 w-3.5" />+
+                    {Math.round(selectedLesson.completionBonusXp * streakMult)} XP Bonus
+                  </span>
+                  <span className="flex items-center gap-1 text-[11px] text-slate-400">
+                    <Clock className="h-3 w-3" /> ~{selectedLesson.estimatedMinutes} min
+                  </span>
+                </div>
+              </div>
+
+              {/* Coach Tip */}
+              <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs text-indigo-100">
+                <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-indigo-300" />
+                <div>
+                  <span className="font-semibold text-indigo-200">Coach Tip: </span>
+                  {selectedLesson.coachTip}
+                </div>
+              </div>
+
+              {/* Guided Lesson Steps */}
+              <div className="mt-4 space-y-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Today&apos;s Guided Practice Steps
+                </h3>
+
+                {selectedLesson.steps.map((step, idx) => {
+                  const done = completedStepsSet.has(step.id);
+                  const stepXp = Math.round(step.xp * streakMult);
+                  return (
+                    <div
+                      key={step.id}
+                      className={`flex flex-col justify-between gap-3 rounded-xl border p-4 sm:flex-row sm:items-center ${
+                        done
+                          ? 'border-emerald-500/40 bg-emerald-500/8'
+                          : 'border-slate-800 bg-[#0b0e14]'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <button
+                          type="button"
+                          onClick={() => completeLessonStep(selectedLesson.id, step.id)}
+                          title={done ? 'Step Completed' : 'Mark step complete'}
+                          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors ${
+                            done
+                              ? 'border-emerald-400 bg-emerald-500 text-slate-950'
+                              : 'border-slate-600 text-slate-400 hover:border-emerald-400 hover:text-emerald-300'
+                          }`}
+                        >
+                          {done ? '✓' : idx + 1}
+                        </button>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-white">{step.title}</span>
+                            {step.preset.practiceStyle === 'flow' && (
+                              <span className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-fuchsia-300">
+                                Flow Mode
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-slate-400">{step.instruction}</p>
+                          <div className="mt-1.5 flex items-center gap-3 text-[10px] text-slate-500">
+                            <span>{step.durationMin} min</span>
+                            <span className="font-mono font-semibold text-amber-300">
+                              +{stepXp} XP
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        {!done && (
+                          <button
+                            onClick={() => completeLessonStep(selectedLesson.id, step.id)}
+                            className="rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-2 text-[11px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
+                          >
+                            Mark Done
+                          </button>
+                        )}
+                        <button
+                          onClick={() => launchLessonStep(selectedLesson.id, step.id)}
+                          className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                        >
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          {done ? 'Replay' : 'Practice Now'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Footer Status / Reset */}
+            <div className="mt-5 flex items-center justify-between border-t border-slate-800 pt-3 text-[11px] text-slate-400">
+              <span>
+                {completedLessonsSet.has(selectedLesson.id)
+                  ? `Day ${selectedLesson.day} completed! Next day is unlocked.`
+                  : 'Complete all steps above to earn the Day Completion Bonus & unlock the next day.'}
+              </span>
+              {dailyProgress.totalXp > 0 && (
+                <button
+                  onClick={resetDailyProgress}
+                  className="flex items-center gap-1 text-slate-500 hover:text-rose-300"
+                  title="Reset daily curriculum progress"
+                >
+                  <RotateCcw className="h-3 w-3" /> Reset Progress
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Achievement Badges Strip */}
+        <div className="rounded-2xl border border-slate-800 bg-[#131823] p-4">
+          <h2 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-300">
+            <Award className="h-4 w-4 text-emerald-400" />
+            Milestone Badges
+          </h2>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+            {achievements.map((badge) => (
+              <div
+                key={badge.id}
+                className={`rounded-xl border p-3 text-center transition-all ${
+                  badge.unlocked
+                    ? 'border-amber-400/50 bg-amber-500/10'
+                    : 'border-slate-800/80 bg-[#0b0e14] opacity-55'
+                }`}
+              >
+                <Trophy
+                  className={`mx-auto mb-1.5 h-5 w-5 ${
+                    badge.unlocked ? 'text-amber-300' : 'text-slate-600'
+                  }`}
+                />
+                <div className="text-[11px] font-bold text-white">{badge.title}</div>
+                <div className="mt-0.5 text-[10px] text-slate-400">{badge.description}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,1094 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { micInputEngine, type MicEngineConfig, type MicTelemetry } from '../audio/micInput';
+import { midiInputEngine } from '../audio/midiInput';
+import { pianoSynth } from '../audio/pianoSynth';
+import {
+  computeUpdatedStreak,
+  DAILY_CURRICULUM,
+  getDailyBonusesForDate,
+  getStreakMultiplier,
+  getTodayDateKey,
+  type LessonLaunchPreset,
+} from '../music/curriculum';
+import type { SongData } from '../music/midiParser';
+import { KEYBOARD_RANGES, type KeyboardRangeId } from '../music/notes';
+import type { ScaleType } from '../music/scales';
+import { BUILTIN_SONGS } from '../music/songLibrary';
+import { handleSpotifyOAuthCallback } from '../services/spotifyApi';
+import {
+  deleteCloudCustomSong,
+  isOfflineError,
+  loadCloudProgress,
+  saveCloudProgress,
+  syncCloudCustomSongs,
+  upsertCloudCustomSong,
+} from '../storage/firestoreSync';
+import {
+  buildProgressBackupPayload,
+  createEmptyAccountProgress,
+  DEFAULT_DAILY_PROGRESS,
+  GUEST_PROGRESS_KEY,
+  hasMeaningfulProgress,
+  loadAccountProgress,
+  loadDeviceSettings,
+  MAX_PRACTICE_DATES,
+  MAX_PRACTICE_SESSIONS,
+  mergeAccountProgress,
+  parseProgressBackupJson,
+  saveAccountProgress,
+  saveDeviceSettings,
+} from '../storage/progressMerge';
+import type {
+  AccountProgressState,
+  ChordProgMasteryRecord,
+  DailyProgressState,
+  DeviceSettings,
+  PracticeSessionMode,
+  PracticeSessionRecord,
+  ProgressBackupPayload,
+  ScaleMasteryRecord,
+  ScalesChordsStats,
+  SightReadingNoteStat,
+  SongScoreRecord,
+} from '../types/progress';
+import { useAuth } from './AuthContext';
+
+export type {
+  ChordProgMasteryRecord,
+  DailyProgressState,
+  PracticeSessionMode,
+  PracticeSessionRecord,
+  ScaleMasteryRecord,
+  ScalesChordsStats,
+  SightReadingNoteStat,
+  SongScoreRecord,
+};
+
+export type AppMode =
+  | 'daily-guide'
+  | 'falling-notes'
+  | 'scales-chords'
+  | 'sight-reading'
+  | 'free-play'
+  | 'progress'
+  | 'spotify-match';
+export type NoteSource = 'mic' | 'midi' | 'keyboard' | 'pointer';
+
+export interface ActiveNoteState {
+  midi: number;
+  source: NoteSource;
+  velocity: number;
+  cents?: number;
+  startedAt: number;
+}
+
+export interface UnifiedNoteEvent {
+  type: 'noteon' | 'noteoff';
+  midi: number;
+  velocity: number;
+  source: NoteSource;
+  cents?: number;
+  timestamp: number;
+}
+
+export interface KeyboardKeyHint {
+  targetHand?: 'right' | 'left' | 'both';
+  waiting?: boolean;
+  finger?: number;
+  scaleDot?: boolean;
+  isRoot?: boolean;
+  feedback?: 'correct' | 'wrong';
+}
+
+export interface ActiveLessonSession {
+  lessonId: string;
+  stepId: string;
+  preset: LessonLaunchPreset;
+  nonce: number;
+}
+
+export interface XpToast {
+  id: number;
+  message: string;
+  xp: number;
+}
+
+export interface RecordPracticeSessionInput {
+  mode: PracticeSessionMode;
+  label: string;
+  durationSec: number;
+  itemId?: string;
+  accuracy?: number;
+  xpEarned?: number;
+}
+
+export interface RecordScaleMasteryInput {
+  rootPc: number;
+  scaleType: ScaleType;
+  hand: 'right' | 'left';
+  mistakes: number;
+  totalNotes: number;
+}
+
+export interface RecordChordProgMasteryInput {
+  rootPc: number;
+  progressionId: string;
+  hand: 'right' | 'left';
+}
+
+// Two-octave QWERTY keyboard mapping (C3–E5) for quick testing without a piano
+export const COMPUTER_KEY_TO_MIDI: Record<string, number> = {
+  z: 48, s: 49, x: 50, d: 51, c: 52, v: 53, g: 54, b: 55, h: 56, n: 57, j: 58, m: 59,
+  q: 60, '2': 61, w: 62, '3': 63, e: 64, r: 65, '5': 66, t: 67, '6': 68, y: 69, '7': 70, u: 71,
+  i: 72, '9': 73, o: 74, '0': 75, p: 76,
+};
+
+export const MIDI_TO_COMPUTER_KEY: Record<number, string> = Object.fromEntries(
+  Object.entries(COMPUTER_KEY_TO_MIDI).map(([k, m]) => [m, k.toUpperCase()])
+);
+
+type NoteEventListener = (ev: UnifiedNoteEvent) => void;
+
+const CLOUD_SYNC_DEBOUNCE_MS = 2500;
+
+interface PianoContextValue {
+  mode: AppMode;
+  setMode: (mode: AppMode) => void;
+
+  activeNotes: Map<number, ActiveNoteState>;
+  activeMidiList: number[];
+  triggerNoteOn: (midi: number, velocity: number, source: NoteSource, cents?: number) => void;
+  triggerNoteOff: (midi: number, source: NoteSource) => void;
+  subscribeNoteEvents: (listener: NoteEventListener) => () => void;
+
+  // Keyboard UI (device-local)
+  keyboardRange: KeyboardRangeId;
+  setKeyboardRange: (r: KeyboardRangeId) => void;
+  minMidi: number;
+  maxMidi: number;
+  showNoteLabels: boolean;
+  setShowNoteLabels: (v: boolean) => void;
+  showFingerNumbers: boolean;
+  setShowFingerNumbers: (v: boolean) => void;
+  showComputerKeys: boolean;
+  setShowComputerKeys: (v: boolean) => void;
+  keyHints: Map<number, KeyboardKeyHint>;
+  setKeyHints: (hints: Map<number, KeyboardKeyHint>) => void;
+
+  // Audio & Microphone (device-local)
+  micRunning: boolean;
+  micError: string | null;
+  micTelemetry: MicTelemetry;
+  micConfig: MicEngineConfig;
+  updateMicConfig: (partial: Partial<MicEngineConfig>) => void;
+  startMic: (deviceId?: string) => Promise<void>;
+  stopMic: () => Promise<void>;
+  setPitchContextHint: (hint: { preferredMode?: 'mono' | 'poly'; expectedMidis?: number[] }) => void;
+  echoGuard: boolean;
+  setEchoGuard: (v: boolean) => void;
+  synthVolume: number;
+  setSynthVolume: (v: number) => void;
+  midiDevices: string[];
+  calibrationOpen: boolean;
+  setCalibrationOpen: (open: boolean) => void;
+
+  // Songs & Progress (account-scoped)
+  allSongs: SongData[];
+  selectedSongId: string;
+  setSelectedSongId: (id: string) => void;
+  addCustomSong: (song: SongData) => void;
+  removeCustomSong: (id: string) => void;
+  openSongInTrainer: (songId: string) => void;
+  songScores: Record<string, SongScoreRecord>;
+  recordSongScore: (songId: string, accuracy: number, score: number) => void;
+  sightReadingStats: Record<number, SightReadingNoteStat>;
+  recordSightReadingAttempt: (midi: number, correct: boolean) => void;
+  resetSightReadingStats: () => void;
+
+  // Enhanced Progress Tracking (Scales/Chords mastery + Practice sessions + Backup/Sync)
+  scalesChordsStats: ScalesChordsStats;
+  recordScaleMastery: (input: RecordScaleMasteryInput) => void;
+  recordChordProgMastery: (input: RecordChordProgMasteryInput) => void;
+  practiceSessions: PracticeSessionRecord[];
+  recordPracticeSession: (input: RecordPracticeSessionInput) => void;
+  exportProgressBackup: () => ProgressBackupPayload;
+  importProgressBackup: (rawJson: string, strategy: 'merge' | 'replace') => void;
+  forceSyncNow: () => Promise<void>;
+
+  // Daily Curriculum & Progression
+  dailyProgress: DailyProgressState;
+  activeLessonSession: ActiveLessonSession | null;
+  xpToast: XpToast | null;
+  launchLessonStep: (lessonId: string, stepId: string) => void;
+  completeLessonStep: (lessonId: string, stepId: string) => void;
+  claimDailyBonus: (bonusId: string) => void;
+  setUnlockAllLessons: (unlock: boolean) => void;
+  clearActiveLesson: () => void;
+  resetDailyProgress: () => void;
+  spotifyCallbackError: string | null;
+}
+
+const PianoContext = createContext<PianoContextValue | null>(null);
+
+export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, activeStorageKey, setSyncState } = useAuth();
+
+  const [deviceSettings, setDeviceSettings] = useState<DeviceSettings>(() => loadDeviceSettings());
+  const [progress, setProgress] = useState<AccountProgressState>(() =>
+    loadAccountProgress(activeStorageKey)
+  );
+  const [mode, setMode] = useState<AppMode>('daily-guide');
+  const [spotifyCallbackError, setSpotifyCallbackError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void handleSpotifyOAuthCallback().then((res) => {
+      if (res.handled) {
+        setMode('spotify-match');
+        if (res.error) setSpotifyCallbackError(res.error);
+      }
+    });
+  }, []);
+  const [activeNotes, setActiveNotes] = useState<Map<number, ActiveNoteState>>(() => new Map());
+  const [showComputerKeys, setShowComputerKeys] = useState(false);
+  const [keyHints, setKeyHints] = useState<Map<number, KeyboardKeyHint>>(() => new Map());
+  const [selectedSongId, setSelectedSongId] = useState<string>(BUILTIN_SONGS[0].id);
+  const [activeLessonSession, setActiveLessonSession] = useState<ActiveLessonSession | null>(null);
+  const [xpToast, setXpToast] = useState<XpToast | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const [micRunning, setMicRunning] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
+  const [micTelemetry, setMicTelemetry] = useState<MicTelemetry>({
+    rmsDb: -90,
+    level: 0,
+    detected: [],
+    isRunning: false,
+  });
+  const [midiDevices, setMidiDevices] = useState<string[]>([]);
+  const [calibrationOpen, setCalibrationOpen] = useState(false);
+
+  const listenersRef = useRef<Set<NoteEventListener>>(new Set());
+  const pressedKeysRef = useRef<Set<string>>(new Set());
+
+  // Sync control refs
+  const activeKeyRef = useRef(activeStorageKey);
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+  const userRef = useRef(user);
+  userRef.current = user;
+  const isDirtyCloudRef = useRef(false);
+  const syncTimerRef = useRef<number | null>(null);
+  const suppressNextCloudScheduleRef = useRef(false);
+
+  // Persist device-local settings
+  useEffect(() => {
+    saveDeviceSettings(deviceSettings);
+  }, [deviceSettings]);
+
+  // Reload account progress when active profile / Firebase account changes
+  useEffect(() => {
+    const keyChanged = activeKeyRef.current !== activeStorageKey;
+    activeKeyRef.current = activeStorageKey;
+
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+    isDirtyCloudRef.current = false;
+
+    if (keyChanged) {
+      setActiveLessonSession(null);
+      suppressNextCloudScheduleRef.current = true;
+      const loaded = loadAccountProgress(activeStorageKey);
+      setProgress(loaded);
+    }
+
+    if (user.provider !== 'firebase') {
+      setSyncState('local', null);
+      return;
+    }
+
+    let cancelled = false;
+    const hydrateFromCloud = async () => {
+      setSyncState('syncing', null);
+      try {
+        const localCache = loadAccountProgress(activeStorageKey);
+        const guestCache = loadAccountProgress(GUEST_PROGRESS_KEY);
+        const shouldMigrateGuest = hasMeaningfulProgress(guestCache);
+
+        let combinedLocal = shouldMigrateGuest
+          ? mergeAccountProgress(guestCache, localCache)
+          : localCache;
+
+        const remote = await loadCloudProgress(user.uid);
+        if (cancelled) return;
+
+        const merged = remote
+          ? mergeAccountProgress(combinedLocal, remote)
+          : combinedLocal;
+
+        suppressNextCloudScheduleRef.current = true;
+        setProgress(merged);
+        saveAccountProgress(activeStorageKey, merged);
+
+        if (shouldMigrateGuest) {
+          saveAccountProgress(GUEST_PROGRESS_KEY, createEmptyAccountProgress(0));
+        }
+
+        if (hasMeaningfulProgress(merged) || remote !== null) {
+          await saveCloudProgress(user, merged);
+          if (merged.customSongs.length > 0 || merged.deletedCustomSongIds.length > 0) {
+            await syncCloudCustomSongs(user.uid, merged.customSongs, merged.deletedCustomSongIds);
+          }
+        }
+
+        if (!cancelled) {
+          isDirtyCloudRef.current = false;
+          setSyncState('synced', null, Date.now());
+        }
+      } catch (err) {
+        if (cancelled) return;
+        if (isOfflineError(err)) {
+          setSyncState(
+            'offline',
+            'Offline — progress is saved locally and will sync when back online.'
+          );
+        } else {
+          setSyncState(
+            'error',
+            err instanceof Error ? err.message : 'Cloud sync failed. Local copy is safe.'
+          );
+        }
+      }
+    };
+
+    void hydrateFromCloud();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeStorageKey, user, setSyncState]);
+
+  const flushCloudSync = useCallback(async () => {
+    const currentUser = userRef.current;
+    if (currentUser.provider !== 'firebase') return;
+
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+
+    const snapshot = progressRef.current;
+    setSyncState('syncing', null);
+    try {
+      await saveCloudProgress(currentUser, snapshot);
+      isDirtyCloudRef.current = false;
+      setSyncState('synced', null, Date.now());
+    } catch (err) {
+      if (isOfflineError(err)) {
+        setSyncState(
+          'offline',
+          'Offline — changes saved locally and will sync automatically when online.'
+        );
+      } else {
+        setSyncState(
+          'error',
+          err instanceof Error ? err.message : 'Unable to sync progress to cloud.'
+        );
+      }
+    }
+  }, [setSyncState]);
+
+  // Persist account progress to localStorage immediately + debounce Firestore sync
+  useEffect(() => {
+    saveAccountProgress(activeStorageKey, progress);
+
+    if (suppressNextCloudScheduleRef.current) {
+      suppressNextCloudScheduleRef.current = false;
+      return;
+    }
+
+    if (user.provider !== 'firebase') return;
+
+    isDirtyCloudRef.current = true;
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+    }
+    syncTimerRef.current = window.setTimeout(() => {
+      void flushCloudSync();
+    }, CLOUD_SYNC_DEBOUNCE_MS);
+  }, [progress, activeStorageKey, user.provider, flushCloudSync]);
+
+  // Flush pending cloud sync on tab hide or reconnect
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && isDirtyCloudRef.current) {
+        void flushCloudSync();
+      }
+    };
+    const onOnline = () => {
+      if (userRef.current.provider === 'firebase' && isDirtyCloudRef.current) {
+        void flushCloudSync();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('online', onOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('online', onOnline);
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+      }
+    };
+  }, [flushCloudSync]);
+
+  // Sync synth mute / volume / tuning
+  useEffect(() => {
+    const shouldMute = micRunning && deviceSettings.echoGuard;
+    pianoSynth.setMuted(shouldMute);
+    pianoSynth.setVolume(deviceSettings.synthVolume);
+    pianoSynth.setA4Hz(deviceSettings.micConfig.a4Hz);
+  }, [micRunning, deviceSettings.echoGuard, deviceSettings.synthVolume, deviceSettings.micConfig.a4Hz]);
+
+  // Sync mic config
+  useEffect(() => {
+    micInputEngine.updateConfig(deviceSettings.micConfig);
+  }, [deviceSettings.micConfig]);
+
+  const emitNoteEvent = useCallback((ev: UnifiedNoteEvent) => {
+    listenersRef.current.forEach((fn) => fn(ev));
+  }, []);
+
+  const triggerNoteOn = useCallback(
+    (midi: number, velocity = 0.8, source: NoteSource = 'pointer', cents?: number) => {
+      if (midi < 21 || midi > 108) return;
+      const now = performance.now();
+
+      if (source !== 'mic') {
+        pianoSynth.noteOn(midi, velocity);
+      }
+
+      setActiveNotes((prev) => {
+        const next = new Map(prev);
+        next.set(midi, { midi, source, velocity, cents, startedAt: now });
+        return next;
+      });
+
+      emitNoteEvent({
+        type: 'noteon',
+        midi,
+        velocity,
+        source,
+        cents,
+        timestamp: now,
+      });
+    },
+    [emitNoteEvent]
+  );
+
+  const triggerNoteOff = useCallback(
+    (midi: number, source: NoteSource = 'pointer') => {
+      if (source !== 'mic') {
+        pianoSynth.noteOff(midi);
+      }
+
+      setActiveNotes((prev) => {
+        const existing = prev.get(midi);
+        if (!existing || existing.source !== source) return prev;
+        const next = new Map(prev);
+        next.delete(midi);
+        return next;
+      });
+
+      emitNoteEvent({
+        type: 'noteoff',
+        midi,
+        velocity: 0,
+        source,
+        timestamp: performance.now(),
+      });
+    },
+    [emitNoteEvent]
+  );
+
+  const subscribeNoteEvents = useCallback((listener: NoteEventListener) => {
+    listenersRef.current.add(listener);
+    return () => {
+      listenersRef.current.delete(listener);
+    };
+  }, []);
+
+  // Wire up Mic Engine callbacks
+  useEffect(() => {
+    micInputEngine.setCallbacks(
+      (ev) => {
+        if (ev.type === 'noteon') {
+          triggerNoteOn(ev.midi, ev.velocity, 'mic', ev.cents);
+        } else {
+          triggerNoteOff(ev.midi, 'mic');
+        }
+      },
+      (telemetry) => {
+        setMicTelemetry(telemetry);
+      }
+    );
+  }, [triggerNoteOn, triggerNoteOff]);
+
+  // Connect optional Web MIDI silently on mount
+  useEffect(() => {
+    void midiInputEngine.connect(
+      (ev) => {
+        if (ev.type === 'noteon') {
+          triggerNoteOn(ev.midi, ev.velocity, 'midi');
+        } else {
+          triggerNoteOff(ev.midi, 'midi');
+        }
+      },
+      (names) => setMidiDevices(names)
+    );
+  }, [triggerNoteOn, triggerNoteOff]);
+
+  // Computer keyboard piano input
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const key = e.key.toLowerCase();
+      const midi = COMPUTER_KEY_TO_MIDI[key];
+      if (midi !== undefined && !pressedKeysRef.current.has(key)) {
+        pressedKeysRef.current.add(key);
+        triggerNoteOn(midi, 0.78, 'keyboard');
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      const midi = COMPUTER_KEY_TO_MIDI[key];
+      if (midi !== undefined && pressedKeysRef.current.has(key)) {
+        pressedKeysRef.current.delete(key);
+        triggerNoteOff(midi, 'keyboard');
+      }
+    };
+    const onBlur = () => {
+      for (const key of pressedKeysRef.current) {
+        const midi = COMPUTER_KEY_TO_MIDI[key];
+        if (midi !== undefined) triggerNoteOff(midi, 'keyboard');
+      }
+      pressedKeysRef.current.clear();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [triggerNoteOn, triggerNoteOff]);
+
+  // Clean up mic on unmount
+  useEffect(() => {
+    return () => {
+      void micInputEngine.stop();
+    };
+  }, []);
+
+  const startMic = useCallback(async (deviceId?: string) => {
+    setMicError(null);
+    try {
+      await micInputEngine.start(deviceId);
+      setMicRunning(true);
+      if (deviceId) {
+        setDeviceSettings((d) => ({ ...d, micConfig: { ...d.micConfig, deviceId } }));
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to access microphone';
+      setMicError(message);
+      setMicRunning(false);
+    }
+  }, []);
+
+  const stopMic = useCallback(async () => {
+    await micInputEngine.stop();
+    setMicRunning(false);
+  }, []);
+
+  const updateMicConfig = useCallback((partial: Partial<MicEngineConfig>) => {
+    setDeviceSettings((d) => ({ ...d, micConfig: { ...d.micConfig, ...partial } }));
+  }, []);
+
+  const setPitchContextHint = useCallback(
+    (hint: { preferredMode?: 'mono' | 'poly'; expectedMidis?: number[] }) => {
+      micInputEngine.setContextHint(hint);
+    },
+    []
+  );
+
+  const allSongs = useMemo(
+    () => [...BUILTIN_SONGS, ...progress.customSongs],
+    [progress.customSongs]
+  );
+
+  const addCustomSong = useCallback((song: SongData) => {
+    setProgress((p) => ({
+      ...p,
+      customSongs: [song, ...p.customSongs.filter((s) => s.id !== song.id)],
+      deletedCustomSongIds: p.deletedCustomSongIds.filter((id) => id !== song.id),
+      updatedAt: Date.now(),
+    }));
+    if (userRef.current.provider === 'firebase') {
+      void upsertCloudCustomSong(userRef.current.uid, song).catch(() => undefined);
+    }
+  }, []);
+
+  const removeCustomSong = useCallback((id: string) => {
+    setProgress((p) => ({
+      ...p,
+      customSongs: p.customSongs.filter((s) => s.id !== id),
+      deletedCustomSongIds: Array.from(new Set([...p.deletedCustomSongIds, id])),
+      updatedAt: Date.now(),
+    }));
+    if (userRef.current.provider === 'firebase') {
+      void deleteCloudCustomSong(userRef.current.uid, id).catch(() => undefined);
+    }
+  }, []);
+
+  const openSongInTrainer = useCallback((songId: string) => {
+    setSelectedSongId(songId);
+    setMode('falling-notes');
+  }, []);
+
+  const recordSongScore = useCallback((songId: string, accuracy: number, score: number) => {
+    setProgress((p) => {
+      const prev = p.songScores[songId];
+      return {
+        ...p,
+        songScores: {
+          ...p.songScores,
+          [songId]: {
+            bestAccuracy: Math.max(prev?.bestAccuracy ?? 0, accuracy),
+            bestScore: Math.max(prev?.bestScore ?? 0, score),
+            plays: (prev?.plays ?? 0) + 1,
+            lastPlayedAt: Date.now(),
+          },
+        },
+        updatedAt: Date.now(),
+      };
+    });
+  }, []);
+
+  const recordSightReadingAttempt = useCallback((midi: number, correct: boolean) => {
+    setProgress((p) => {
+      const prev = p.sightReadingStats[midi] ?? { hits: 0, misses: 0 };
+      return {
+        ...p,
+        sightReadingStats: {
+          ...p.sightReadingStats,
+          [midi]: {
+            hits: prev.hits + (correct ? 1 : 0),
+            misses: prev.misses + (correct ? 0 : 1),
+          },
+        },
+        updatedAt: Date.now(),
+      };
+    });
+  }, []);
+
+  const resetSightReadingStats = useCallback(() => {
+    setProgress((p) => ({ ...p, sightReadingStats: {}, updatedAt: Date.now() }));
+  }, []);
+
+  const recordScaleMastery = useCallback((input: RecordScaleMasteryInput) => {
+    const key = `${input.rootPc}:${input.scaleType}:${input.hand}`;
+    const totalAttempts = Math.max(1, input.totalNotes + input.mistakes);
+    const accuracy = Math.round((input.totalNotes / totalAttempts) * 100);
+    const isClean = input.mistakes === 0;
+
+    setProgress((p) => {
+      const prev = p.scalesChordsStats.scales[key];
+      const nextRec: ScaleMasteryRecord = {
+        key,
+        rootPc: input.rootPc,
+        scaleType: input.scaleType,
+        hand: input.hand,
+        completions: (prev?.completions ?? 0) + 1,
+        cleanRuns: (prev?.cleanRuns ?? 0) + (isClean ? 1 : 0),
+        bestAccuracy: Math.max(prev?.bestAccuracy ?? 0, accuracy),
+        lastPracticedAt: Date.now(),
+      };
+      return {
+        ...p,
+        scalesChordsStats: {
+          ...p.scalesChordsStats,
+          scales: {
+            ...p.scalesChordsStats.scales,
+            [key]: nextRec,
+          },
+        },
+        updatedAt: Date.now(),
+      };
+    });
+  }, []);
+
+  const recordChordProgMastery = useCallback((input: RecordChordProgMasteryInput) => {
+    const key = `${input.rootPc}:${input.progressionId}:${input.hand}`;
+    setProgress((p) => {
+      const prev = p.scalesChordsStats.progressions[key];
+      const nextRec: ChordProgMasteryRecord = {
+        key,
+        rootPc: input.rootPc,
+        progressionId: input.progressionId,
+        hand: input.hand,
+        completedLoops: (prev?.completedLoops ?? 0) + 1,
+        lastPracticedAt: Date.now(),
+      };
+      return {
+        ...p,
+        scalesChordsStats: {
+          ...p.scalesChordsStats,
+          progressions: {
+            ...p.scalesChordsStats.progressions,
+            [key]: nextRec,
+          },
+        },
+        updatedAt: Date.now(),
+      };
+    });
+  }, []);
+
+  const recordPracticeSession = useCallback((input: RecordPracticeSessionInput) => {
+    const now = Date.now();
+    const todayKey = getTodayDateKey();
+    const durationSec = Math.max(5, Math.min(7200, Math.round(input.durationSec)));
+    const session: PracticeSessionRecord = {
+      id: `ps_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      mode: input.mode,
+      dateKey: todayKey,
+      startedAt: now,
+      durationSec,
+      label: input.label,
+      ...(input.itemId ? { itemId: input.itemId } : {}),
+      ...(typeof input.accuracy === 'number'
+        ? { accuracy: Math.max(0, Math.min(100, Math.round(input.accuracy))) }
+        : {}),
+      ...(typeof input.xpEarned === 'number' ? { xpEarned: Math.max(0, Math.round(input.xpEarned)) } : {}),
+    };
+
+    setProgress((p) => {
+      const dp = p.dailyProgress;
+      const streakInfo = computeUpdatedStreak(
+        dp.currentStreak,
+        dp.bestStreak,
+        dp.lastPracticeDate,
+        todayKey
+      );
+      const nextPracticeDates = dp.practiceDates.includes(todayKey)
+        ? dp.practiceDates
+        : [...dp.practiceDates, todayKey].sort().slice(-MAX_PRACTICE_DATES);
+
+      return {
+        ...p,
+        dailyProgress: {
+          ...dp,
+          currentStreak: streakInfo.currentStreak,
+          bestStreak: streakInfo.bestStreak,
+          lastPracticeDate: streakInfo.lastPracticeDate,
+          practiceDates: nextPracticeDates,
+        },
+        practiceSessions: [session, ...p.practiceSessions].slice(0, MAX_PRACTICE_SESSIONS),
+        updatedAt: now,
+      };
+    });
+  }, []);
+
+  const exportProgressBackup = useCallback((): ProgressBackupPayload => {
+    return buildProgressBackupPayload(progressRef.current, userRef.current.displayName);
+  }, []);
+
+  const importProgressBackup = useCallback((rawJson: string, strategy: 'merge' | 'replace') => {
+    const incoming = parseProgressBackupJson(rawJson);
+    setProgress((prev) =>
+      strategy === 'merge'
+        ? mergeAccountProgress(prev, incoming)
+        : { ...incoming, updatedAt: Date.now() }
+    );
+  }, []);
+
+  const forceSyncNow = useCallback(async () => {
+    await flushCloudSync();
+  }, [flushCloudSync]);
+
+  const showXpToast = useCallback((message: string, xp: number) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setXpToast({ id: Date.now(), message, xp });
+    toastTimerRef.current = window.setTimeout(() => {
+      setXpToast(null);
+    }, 3600);
+  }, []);
+
+  const launchLessonStep = useCallback((lessonId: string, stepId: string) => {
+    const lesson = DAILY_CURRICULUM.find((l) => l.id === lessonId);
+    const step = lesson?.steps.find((s) => s.id === stepId);
+    if (!lesson || !step) return;
+
+    if (step.preset.songId) {
+      setSelectedSongId(step.preset.songId);
+    }
+    setActiveLessonSession({
+      lessonId,
+      stepId,
+      preset: step.preset,
+      nonce: Date.now(),
+    });
+    setMode(step.preset.mode);
+  }, []);
+
+  const completeLessonStep = useCallback(
+    (lessonId: string, stepId: string) => {
+      const lesson = DAILY_CURRICULUM.find((l) => l.id === lessonId);
+      const step = lesson?.steps.find((s) => s.id === stepId);
+      if (!lesson || !step) return;
+
+      const todayKey = getTodayDateKey();
+      const now = Date.now();
+      let awardedXp = 0;
+      let toastMessage = '';
+
+      setProgress((p) => {
+        const dp = p.dailyProgress;
+        const alreadyDone = dp.completedStepIds.includes(stepId);
+
+        const streakInfo = computeUpdatedStreak(
+          dp.currentStreak,
+          dp.bestStreak,
+          dp.lastPracticeDate,
+          todayKey
+        );
+        const mult = getStreakMultiplier(streakInfo.currentStreak);
+
+        const nextPracticeDates = dp.practiceDates.includes(todayKey)
+          ? dp.practiceDates
+          : [...dp.practiceDates, todayKey].sort().slice(-MAX_PRACTICE_DATES);
+
+        const nextCompletedSteps = alreadyDone
+          ? dp.completedStepIds
+          : [...dp.completedStepIds, stepId];
+
+        const todaySteps = dp.dailyStepsCompleted[todayKey] ?? [];
+        const nextTodaySteps = todaySteps.includes(stepId) ? todaySteps : [...todaySteps, stepId];
+
+        const lessonNowComplete = lesson.steps.every((s) => nextCompletedSteps.includes(s.id));
+        const lessonAlreadyDone = dp.completedLessonIds.includes(lessonId);
+
+        const nextCompletedLessons =
+          lessonNowComplete && !lessonAlreadyDone
+            ? [...dp.completedLessonIds, lessonId]
+            : dp.completedLessonIds;
+
+        const todayLessons = dp.dailyLessonsCompleted[todayKey] ?? [];
+        const nextTodayLessons =
+          lessonNowComplete && !todayLessons.includes(lessonId)
+            ? [...todayLessons, lessonId]
+            : todayLessons;
+
+        let xpGain = 0;
+        if (!alreadyDone) {
+          xpGain += Math.round(step.xp * mult);
+        }
+        if (lessonNowComplete && !lessonAlreadyDone) {
+          xpGain += Math.round(lesson.completionBonusXp * mult);
+          toastMessage = `Day ${lesson.day} Complete! Lesson Bonus Unlocked`;
+        } else if (!alreadyDone) {
+          toastMessage = `Step Complete: ${step.title}`;
+        } else {
+          xpGain += 10;
+          toastMessage = `Practice Refreshed: ${step.title}`;
+        }
+        awardedXp = xpGain;
+
+        const lessonSession: PracticeSessionRecord = {
+          id: `ls_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          mode: 'daily-guide',
+          dateKey: todayKey,
+          startedAt: now,
+          durationSec: Math.max(60, step.durationMin * 60),
+          label: `Day ${lesson.day}: ${step.title}`,
+          itemId: step.id,
+          xpEarned: xpGain,
+        };
+
+        return {
+          ...p,
+          dailyProgress: {
+            ...dp,
+            totalXp: dp.totalXp + xpGain,
+            currentStreak: streakInfo.currentStreak,
+            bestStreak: streakInfo.bestStreak,
+            lastPracticeDate: streakInfo.lastPracticeDate,
+            practiceDates: nextPracticeDates,
+            completedStepIds: nextCompletedSteps,
+            completedLessonIds: nextCompletedLessons,
+            dailyStepsCompleted: {
+              ...dp.dailyStepsCompleted,
+              [todayKey]: nextTodaySteps,
+            },
+            dailyLessonsCompleted: {
+              ...dp.dailyLessonsCompleted,
+              [todayKey]: nextTodayLessons,
+            },
+          },
+          practiceSessions: [lessonSession, ...p.practiceSessions].slice(0, MAX_PRACTICE_SESSIONS),
+          updatedAt: now,
+        };
+      });
+
+      if (awardedXp > 0 && toastMessage) {
+        showXpToast(toastMessage, awardedXp);
+      }
+    },
+    [showXpToast]
+  );
+
+  const claimDailyBonus = useCallback(
+    (bonusId: string) => {
+      const todayKey = getTodayDateKey();
+      const bonuses = getDailyBonusesForDate(todayKey);
+      const quest = bonuses.find((b) => b.id === bonusId);
+      if (!quest) return;
+
+      let awardedXp = 0;
+      setProgress((p) => {
+        const dp = p.dailyProgress;
+        if (dp.claimedBonusIds.includes(bonusId)) return p;
+        const mult = getStreakMultiplier(Math.max(1, dp.currentStreak));
+        const xpGain = Math.round(quest.xpReward * mult);
+        awardedXp = xpGain;
+        return {
+          ...p,
+          dailyProgress: {
+            ...dp,
+            totalXp: dp.totalXp + xpGain,
+            claimedBonusIds: [...dp.claimedBonusIds, bonusId],
+          },
+          updatedAt: Date.now(),
+        };
+      });
+
+      if (awardedXp > 0) {
+        showXpToast(`Daily Bonus Claimed: ${quest.title}`, awardedXp);
+      }
+    },
+    [showXpToast]
+  );
+
+  const setUnlockAllLessons = useCallback((unlock: boolean) => {
+    setProgress((p) => ({
+      ...p,
+      dailyProgress: { ...p.dailyProgress, unlockAllLessons: unlock },
+      updatedAt: Date.now(),
+    }));
+  }, []);
+
+  const clearActiveLesson = useCallback(() => {
+    setActiveLessonSession(null);
+  }, []);
+
+  const resetDailyProgress = useCallback(() => {
+    setProgress((p) => ({
+      ...p,
+      dailyProgress: {
+        ...DEFAULT_DAILY_PROGRESS,
+        practiceDates: [],
+        completedStepIds: [],
+        completedLessonIds: [],
+        claimedBonusIds: [],
+        dailyStepsCompleted: {},
+        dailyLessonsCompleted: {},
+      },
+      updatedAt: Date.now(),
+    }));
+    setActiveLessonSession(null);
+  }, []);
+
+  const activeMidiList = useMemo(
+    () => Array.from(activeNotes.keys()).sort((a, b) => a - b),
+    [activeNotes]
+  );
+
+  const rangeCfg = KEYBOARD_RANGES[deviceSettings.keyboardRange];
+
+  const value: PianoContextValue = {
+    mode,
+    setMode,
+    activeNotes,
+    activeMidiList,
+    triggerNoteOn,
+    triggerNoteOff,
+    subscribeNoteEvents,
+    keyboardRange: deviceSettings.keyboardRange,
+    setKeyboardRange: (r) => setDeviceSettings((d) => ({ ...d, keyboardRange: r })),
+    minMidi: rangeCfg.minMidi,
+    maxMidi: rangeCfg.maxMidi,
+    showNoteLabels: deviceSettings.showNoteLabels,
+    setShowNoteLabels: (v) => setDeviceSettings((d) => ({ ...d, showNoteLabels: v })),
+    showFingerNumbers: deviceSettings.showFingerNumbers,
+    setShowFingerNumbers: (v) => setDeviceSettings((d) => ({ ...d, showFingerNumbers: v })),
+    showComputerKeys,
+    setShowComputerKeys,
+    keyHints,
+    setKeyHints,
+    micRunning,
+    micError,
+    micTelemetry,
+    micConfig: deviceSettings.micConfig,
+    updateMicConfig,
+    startMic,
+    stopMic,
+    setPitchContextHint,
+    echoGuard: deviceSettings.echoGuard,
+    setEchoGuard: (v) => setDeviceSettings((d) => ({ ...d, echoGuard: v })),
+    synthVolume: deviceSettings.synthVolume,
+    setSynthVolume: (v) => setDeviceSettings((d) => ({ ...d, synthVolume: v })),
+    midiDevices,
+    calibrationOpen,
+    setCalibrationOpen,
+    allSongs,
+    selectedSongId,
+    setSelectedSongId,
+    addCustomSong,
+    removeCustomSong,
+    openSongInTrainer,
+    songScores: progress.songScores,
+    recordSongScore,
+    sightReadingStats: progress.sightReadingStats,
+    recordSightReadingAttempt,
+    resetSightReadingStats,
+    scalesChordsStats: progress.scalesChordsStats,
+    recordScaleMastery,
+    recordChordProgMastery,
+    practiceSessions: progress.practiceSessions,
+    recordPracticeSession,
+    exportProgressBackup,
+    importProgressBackup,
+    forceSyncNow,
+    dailyProgress: progress.dailyProgress,
+    activeLessonSession,
+    xpToast,
+    launchLessonStep,
+    completeLessonStep,
+    claimDailyBonus,
+    setUnlockAllLessons,
+    clearActiveLesson,
+    resetDailyProgress,
+    spotifyCallbackError,
+  };
+
+  return <PianoContext.Provider value={value}>{children}</PianoContext.Provider>;
+};
+
+export function usePiano(): PianoContextValue {
+  const ctx = useContext(PianoContext);
+  if (!ctx) throw new Error('usePiano must be used within PianoProvider');
+  return ctx;
+}
