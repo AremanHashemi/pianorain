@@ -190,14 +190,13 @@ export const PianoKeyboard: React.FC = () => {
   const showHideTab = (mode === 'daily-guide' || mode === 'progress') && !rotatedStage;
   const showSustainTab = mode !== 'falling-notes' && !rotatedStage;
 
-  // Responsive keyboard height: include home-indicator clearance inside calc() so iOS standalone
-  // safe-area padding never crushes the playable key height or leaves an awkward oversized black slab.
+  // Responsive keyboard height: flush to bottom glass on mobile (no oversized black bottom band)
   const keyboardHeightClass = rotatedStage
     ? 'h-[26%] min-h-[76px] max-h-[108px]'
     : isCompactLandscape
-      ? 'h-[calc(26dvh+min(14px,env(safe-area-inset-bottom,0px)))] min-h-[76px] max-h-[118px]'
+      ? 'h-[27%] min-h-[78px] max-h-[116px]'
       : isMobilePortraitWindow
-        ? 'h-[calc(11rem+min(22px,env(safe-area-inset-bottom,0px)))]'
+        ? 'h-44'
         : 'h-36 sm:h-40';
 
   return (

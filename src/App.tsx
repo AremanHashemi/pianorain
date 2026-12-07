@@ -34,7 +34,7 @@ const StudioWorkspace: React.FC = () => {
       className={
         inRotatedPlay
           ? 'rotated-play-stage flex overflow-hidden text-slate-100'
-          : `flex h-[100dvh] w-full overflow-hidden bg-[#080a0f] text-slate-100 ${isCompactLandscape ? 'safe-x' : ''
+          : `flex h-full w-full overflow-hidden bg-[#080a0f] text-slate-100 ${isCompactLandscape ? 'safe-x' : ''
           }`
       }
     >

@@ -57,10 +57,16 @@ export const MicCalibrationModal: React.FC = () => {
   const primary = micTelemetry.detected[0];
 
   return (
-    <div className="safe-top safe-bottom fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
-      <div className="w-full max-w-xl rounded-2xl border border-white/[0.1] bg-[#0e121c] shadow-2xl">
+    <div
+      onClick={() => setCalibrationOpen(false)}
+      className="safe-top safe-bottom fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0e121c] shadow-2xl"
+      >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
               <Mic className="h-5 w-5" />
@@ -83,7 +89,7 @@ export const MicCalibrationModal: React.FC = () => {
         </div>
 
         {/* Body */}
-        <div className="max-h-[75vh] space-y-5 overflow-y-auto p-5 text-sm">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 text-sm">
           {micError && (
             <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
               {micError}
@@ -368,7 +374,7 @@ export const MicCalibrationModal: React.FC = () => {
         </div>
 
         {/* Footer */}
-        <div className="flex justify-end border-t border-slate-800 px-5 py-3">
+        <div className="flex shrink-0 justify-end border-t border-slate-800 px-5 py-3">
           <button
             onClick={() => setCalibrationOpen(false)}
             className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"

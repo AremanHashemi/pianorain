@@ -115,7 +115,7 @@ describe('music/midiParser & songLibrary', () => {
   });
 
   it('provides valid full-length built-in songs with clean timing, range, and both-hand parts', () => {
-    expect(BUILTIN_SONGS.length).toBeGreaterThanOrEqual(96);
+    expect(BUILTIN_SONGS.length).toBeGreaterThanOrEqual(46);
     const uniqueIds = new Set(BUILTIN_SONGS.map((s) => s.id));
     expect(uniqueIds.size).toBe(BUILTIN_SONGS.length);
     const classics = BUILTIN_SONGS.filter((s) => s.genre === 'classic-rock');
@@ -125,7 +125,7 @@ describe('music/midiParser & songLibrary', () => {
     expect(classics.length).toBeGreaterThanOrEqual(9);
     expect(cinematicSongs.length).toBeGreaterThanOrEqual(8);
     expect(videoGameSongs.length).toBeGreaterThanOrEqual(8);
-    expect(popSongs.length).toBeGreaterThanOrEqual(59);
+    expect(popSongs.length).toBeGreaterThanOrEqual(9);
     expect(BUILTIN_SONGS.some((s) => s.id === 'classic-piano-man')).toBe(true);
     expect(BUILTIN_SONGS.some((s) => s.id === 'rodrigo-honeybee')).toBe(true);
     expect(BUILTIN_SONGS.some((s) => s.id === 'pop-sign-of-the-times')).toBe(true);
@@ -139,11 +139,6 @@ describe('music/midiParser & songLibrary', () => {
     expect(BUILTIN_SONGS.some((s) => s.id === 'vgm-to-zanarkand')).toBe(true);
     expect(BUILTIN_SONGS.some((s) => s.id === 'vgm-megalovania')).toBe(true);
     expect(BUILTIN_SONGS.some((s) => s.id === 'vgm-dearly-beloved')).toBe(true);
-    expect(BUILTIN_SONGS.some((s) => s.id === 'pop-chasing-cars')).toBe(true);
-    expect(BUILTIN_SONGS.some((s) => s.id === 'pop-fix-you')).toBe(true);
-    expect(BUILTIN_SONGS.some((s) => s.id === 'pop-somewhere-only-we-know')).toBe(true);
-    expect(BUILTIN_SONGS.some((s) => s.id === 'pop-if-i-aint-got-you')).toBe(true);
-    expect(BUILTIN_SONGS.some((s) => s.id === 'pop-sky-full-of-stars')).toBe(true);
 
     for (const song of BUILTIN_SONGS) {
       expect(song.notes.length, `${song.id} note count`).toBeGreaterThanOrEqual(60);

@@ -80,35 +80,58 @@ export const WaterfallCanvas: React.FC<WaterfallCanvasProps> = ({
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
 
-    const resize = () => {
+    const readCssSize = () => {
+      // Use un-transformed CSS layout dimensions (clientWidth / clientHeight) rather than
+      // getBoundingClientRect(), because CSS 90° rotation (.rotated-play-stage) swaps the
+      // post-transform screen-space bounding box width & height while PianoKeyboard lays out
+      // keys in un-transformed CSS percentages. Fall back to getBoundingClientRect() only in
+      // headless test environments (jsdom) where clientWidth/clientHeight report 0.
+      const cw = container.clientWidth;
+      const ch = container.clientHeight;
+      if (cw > 0 && ch > 0) {
+        return { cssW: cw, cssH: ch };
+      }
       const rect = container.getBoundingClientRect();
+      return {
+        cssW: Math.max(1, rect.width),
+        cssH: Math.max(1, rect.height),
+      };
+    };
+
+    const syncCanvasSize = () => {
+      const { cssW, cssH } = readCssSize();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const nextW = Math.max(1, Math.floor(rect.width * dpr));
-      const nextH = Math.max(1, Math.floor(rect.height * dpr));
+      const nextW = Math.max(1, Math.round(cssW * dpr));
+      const nextH = Math.max(1, Math.round(cssH * dpr));
       if (canvas.width !== nextW || canvas.height !== nextH) {
         canvas.width = nextW;
         canvas.height = nextH;
       }
-      canvas.style.width = `${rect.width}px`;
-      canvas.style.height = `${rect.height}px`;
+      return { width: cssW, height: cssH };
     };
 
-    resize();
-    const ro = new ResizeObserver(resize);
+    syncCanvasSize();
+    const handleViewportChange = () => {
+      syncCanvasSize();
+    };
+    const ro = new ResizeObserver(handleViewportChange);
     ro.observe(container);
+    window.addEventListener('resize', handleViewportChange);
+    window.addEventListener('orientationchange', handleViewportChange);
+    window.visualViewport?.addEventListener('resize', handleViewportChange);
 
     let rafId = 0;
 
     const render = (nowMs: number) => {
+      const { width, height } = syncCanvasSize();
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const width = canvas.width / dpr;
-      const height = canvas.height / dpr;
+      const scaleX = canvas.width / width;
+      const scaleY = canvas.height / height;
 
       ctx.save();
-      ctx.scale(dpr, dpr);
+      ctx.scale(scaleX, scaleY);
 
       // Background
       const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
@@ -323,6 +346,9 @@ export const WaterfallCanvas: React.FC<WaterfallCanvasProps> = ({
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
+      window.removeEventListener('resize', handleViewportChange);
+      window.removeEventListener('orientationchange', handleViewportChange);
+      window.visualViewport?.removeEventListener('resize', handleViewportChange);
     };
   }, [
     song,

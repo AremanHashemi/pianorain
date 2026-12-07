@@ -1200,7 +1200,7 @@ export const FallingNotesMode: React.FC = () => {
         )}
 
         {/* Waterfall Stage (always 100% width so notes align pixel-for-pixel with PianoKeyboard) */}
-        <div className="relative min-h-0 flex-1">
+        <div className="relative min-h-0 min-w-0 w-full flex-1">
           <WaterfallCanvas
             song={song}
             currentTimeRef={currentTimeRef}

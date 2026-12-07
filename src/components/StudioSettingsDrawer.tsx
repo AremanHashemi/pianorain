@@ -1,12 +1,13 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
+  Check,
+  ChevronLeft,
   Cloud,
   Keyboard,
   Mic,
   Moon,
   Music2,
   Shield,
-  SlidersHorizontal,
   Sparkles,
   Sun,
   Volume2,
@@ -61,6 +62,17 @@ export const StudioSettingsDrawer: React.FC = () => {
 
   const { user, syncStatus, setAuthModalOpen } = useAuth();
 
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSettingsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [settingsOpen, setSettingsOpen]);
+
   if (!settingsOpen) return null;
 
   return (
@@ -75,29 +87,35 @@ export const StudioSettingsDrawer: React.FC = () => {
 
       {/* Slide-over Obsidian Sheet */}
       <div className="flex h-full w-full max-w-md flex-col border-l border-white/[0.1] bg-[#0e121c] shadow-2xl">
-        {/* Header */}
-        <div className="safe-top-drawer flex items-center justify-between border-b border-white/[0.08] px-5 pb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-400/15 text-emerald-300">
-              <SlidersHorizontal className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-white">Studio Settings</h2>
-              <p className="text-[11px] text-slate-400">Keyboard, audio, microphone, MIDI &amp; sync</p>
-            </div>
+        {/* Notch-Safe Header with clear < Back button and Close action */}
+        <div className="safe-top-drawer flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] px-4 pb-3.5 sm:px-5">
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(false)}
+            aria-label="Back to Studio"
+            className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-xl border border-white/[0.1] bg-white/[0.05] pr-3 pl-2 text-xs font-semibold text-slate-100 transition-colors hover:border-emerald-400/40 hover:bg-white/[0.1]"
+          >
+            <ChevronLeft className="h-4 w-4 text-emerald-300" />
+            <span>Back</span>
+          </button>
+
+          <div className="min-w-0 text-center">
+            <h2 className="truncate text-sm font-bold text-white">Studio Settings</h2>
+            <p className="truncate text-[10px] text-slate-400">Keyboard, display, audio &amp; MIDI</p>
           </div>
+
           <button
             type="button"
             onClick={() => setSettingsOpen(false)}
             aria-label="Close Studio Settings"
-            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-colors hover:bg-white/[0.1] hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Scrollable Sections */}
-        <div className="safe-bottom-sheet flex-1 space-y-4 overflow-y-auto px-5 pt-5 text-xs">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pt-4 pb-6 text-xs">
           {/* 1. Keyboard & Display */}
           <section className="space-y-3.5 rounded-2xl border border-white/[0.08] bg-[#131826] p-4">
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -429,6 +447,19 @@ export const StudioSettingsDrawer: React.FC = () => {
               Manage
             </button>
           </section>
+        </div>
+
+        {/* Sticky Thumb-Zone Footer so mobile users can always return immediately */}
+        <div className="safe-bottom-footer shrink-0 border-t border-white/[0.08] bg-[#0e121c]/95 px-5 pt-3 backdrop-blur-md">
+          <button
+            type="button"
+            data-testid="settings-done-button"
+            onClick={() => setSettingsOpen(false)}
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-sm shadow-emerald-400/20 transition-colors hover:bg-emerald-300"
+          >
+            <Check className="h-4 w-4 stroke-[2.5]" />
+            <span>Done</span>
+          </button>
         </div>
       </div>
     </div>

@@ -159,15 +159,19 @@ export const AuthModal: React.FC = () => {
     .toUpperCase();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+    <div
+      onClick={handleClose}
+      className="safe-top safe-bottom fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm"
+    >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Account and Progress Sync"
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-700/80 bg-[#131823] shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-[#131823] shadow-2xl"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-5 py-4">
           <div className="flex items-center gap-3">
             {user.photoURL ? (
               <img
@@ -206,7 +210,7 @@ export const AuthModal: React.FC = () => {
 
         {/* If already signed in via Firebase, show Cloud Account + Backup panel */}
         {user.provider === 'firebase' ? (
-          <div className="space-y-4 p-5">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
             <div className="rounded-xl border border-slate-800 bg-[#0b0e14] p-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
@@ -311,7 +315,7 @@ export const AuthModal: React.FC = () => {
         ) : (
           <>
             {/* Navigation Tabs */}
-            <div className="flex border-b border-slate-800 bg-[#0e131d] px-4 pt-2">
+            <div className="flex shrink-0 border-b border-slate-800 bg-[#0e131d] px-4 pt-2">
               {(
                 [
                   { id: 'cloud', label: 'Cloud Sync', icon: Cloud },
@@ -342,7 +346,7 @@ export const AuthModal: React.FC = () => {
               })}
             </div>
 
-            <div className="max-h-[70vh] overflow-y-auto p-5">
+            <div className="min-h-0 flex-1 overflow-y-auto p-5">
               {/* TAB 1: FIREBASE CLOUD SIGN-IN */}
               {tab === 'cloud' && (
                 <div className="space-y-4">

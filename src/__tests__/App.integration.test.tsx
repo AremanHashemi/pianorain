@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import App from '../App';
+import { syncIosStandaloneViewport } from '../hooks/useMobileViewport';
 
 // Mock ResizeObserver and Canvas 2D context for jsdom
 class MockResizeObserver {
@@ -291,16 +292,94 @@ describe('PianoRain App Integration', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Done$/i }));
       expect(screen.queryByTestId('mobile-controls-sheet')).toBeNull();
 
-      // 6. Daylight Ivory appearance toggle works from Studio Settings
+      // 6. Daylight Ivory appearance toggle works from Studio Settings and returns cleanly via Done / Back
       fireEvent.click(screen.getByTitle('Keyboard & Studio Settings'));
       fireEvent.click(screen.getByRole('button', { name: /Daylight Ivory/i }));
       expect(document.documentElement.classList.contains('theme-daylight')).toBe(true);
       fireEvent.click(screen.getByRole('button', { name: /Obsidian Dark/i }));
       expect(document.documentElement.classList.contains('theme-daylight')).toBe(false);
+      fireEvent.click(screen.getByTestId('settings-done-button'));
+      expect(screen.queryByRole('dialog', { name: 'Studio Settings' })).toBeNull();
+
+      // Re-open settings, change Keyboard & Display setting, and return via < Back button
+      fireEvent.click(screen.getByTitle('Keyboard & Studio Settings'));
+      fireEvent.click(screen.getByRole('button', { name: '37 Keys' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Studio' }));
+      expect(screen.queryByRole('dialog', { name: 'Studio Settings' })).toBeNull();
     } finally {
       Object.defineProperty(window, 'innerWidth', { value: origW, configurable: true });
       Object.defineProperty(window, 'innerHeight', { value: origH, configurable: true });
       document.documentElement.classList.remove('theme-daylight');
+    }
+  });
+
+  it('keeps WaterfallCanvas aligned to un-transformed keyboard width in 90° Rotate mode and syncs iOS Home Screen standalone viewport', () => {
+    const origW = window.innerWidth;
+    const origH = window.innerHeight;
+    const origUA = navigator.userAgent;
+    const origScreen = window.screen;
+
+    Object.defineProperty(window, 'innerWidth', { value: 393, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 793, configurable: true });
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15',
+      configurable: true,
+    });
+    Object.defineProperty(navigator, 'standalone', {
+      value: true,
+      configurable: true,
+    });
+    Object.defineProperty(window, 'screen', {
+      value: { width: 393, height: 852 },
+      configurable: true,
+    });
+
+    try {
+      const env = syncIosStandaloneViewport();
+      expect(env.isIOS).toBe(true);
+      expect(env.isStandalone).toBe(true);
+      expect(env.isNotchedIOS).toBe(true);
+      expect(document.documentElement.classList.contains('ios-standalone')).toBe(true);
+      expect(document.documentElement.classList.contains('ios-notched')).toBe(true);
+      // Eliminates the 59px WebKit `black-translucent` standalone bottom chin gap (793 -> 852px)
+      expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('852px');
+
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: /^Play$/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Rotate' }));
+
+      const canvas = document.querySelector('canvas') as HTMLCanvasElement;
+      expect(canvas).toBeTruthy();
+      const container = canvas.parentElement as HTMLElement;
+
+      // Under CSS `transform: rotate(90deg)`, browser `clientWidth/clientHeight` remain un-rotated
+      // (832 x 240, matching PianoKeyboard %), while `getBoundingClientRect()` swaps width & height (240 x 832).
+      Object.defineProperty(container, 'clientWidth', { value: 832, configurable: true });
+      Object.defineProperty(container, 'clientHeight', { value: 240, configurable: true });
+      container.getBoundingClientRect = () =>
+        ({
+          width: 240,
+          height: 832,
+          top: 0,
+          left: 0,
+          right: 240,
+          bottom: 832,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect;
+
+      fireEvent(window, new Event('resize'));
+      expect(canvas.width).toBe(832);
+      expect(canvas.height).toBe(240);
+      expect(canvas.style.width).toBe('');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: origW, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { value: origH, configurable: true });
+      Object.defineProperty(navigator, 'userAgent', { value: origUA, configurable: true });
+      Object.defineProperty(navigator, 'standalone', { value: undefined, configurable: true });
+      Object.defineProperty(window, 'screen', { value: origScreen, configurable: true });
+      syncIosStandaloneViewport();
     }
   });
 });
