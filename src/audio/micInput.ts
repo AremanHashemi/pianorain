@@ -71,6 +71,8 @@ export class MicInputEngine {
   private shortMidSpec: Float32Array | null = null;
   private cachedBass16k: Float32Array | null = null;
   private noiseProfile: Float32Array | null = null;
+  private midNoiseProfile: Float32Array | null = null;
+  private fastNoiseProfile: Float32Array | null = null;
 
   private prevDb = -90;
   private lastFrameTimeMs = 0;
@@ -304,6 +306,8 @@ export class MicInputEngine {
     this.shortMidSpec = null;
     this.cachedBass16k = null;
     this.noiseProfile = null;
+    this.midNoiseProfile = null;
+    this.fastNoiseProfile = null;
     this.prevDb = -90;
     this.lastFrameTimeMs = performance.now();
     this.tracker.reset();
@@ -416,6 +420,8 @@ export class MicInputEngine {
     this.shortMidSpec = null;
     this.cachedBass16k = null;
     this.noiseProfile = null;
+    this.midNoiseProfile = null;
+    this.fastNoiseProfile = null;
 
     this.onTelemetry?.({
       rmsDb: -90,
@@ -435,6 +441,8 @@ export class MicInputEngine {
     }
     const samples: number[] = [];
     const accumSpec = new Float32Array(this.freqBuf.length);
+    const accumMidSpec = new Float32Array(2048);
+    const accumFastSpec = new Float32Array(1024);
     let specFrames = 0;
     const endTime = performance.now() + durationMs;
 
@@ -447,6 +455,15 @@ export class MicInputEngine {
         this.analyser.getFloatTimeDomainData(this.timeBuf);
         const { db } = computeRmsDb(this.timeBuf);
         samples.push(db);
+
+        const midSpec = computeMagnitudeSpectrum(this.timeBuf);
+        const fastSpec = computeMagnitudeSpectrum(this.timeBuf.subarray(this.timeBuf.length - 2048));
+        for (let i = 0; i < midSpec.length && i < accumMidSpec.length; i++) {
+          accumMidSpec[i] += midSpec[i];
+        }
+        for (let i = 0; i < fastSpec.length && i < accumFastSpec.length; i++) {
+          accumFastSpec[i] += fastSpec[i];
+        }
 
         this.analyser.getFloatFrequencyData(this.freqBuf);
         const linear = dbSpectrumToLinear(this.freqBuf);
@@ -464,6 +481,18 @@ export class MicInputEngine {
               avgProfile[i] = accumSpec[i] / specFrames;
             }
             this.noiseProfile = avgProfile;
+
+            const avgMid = new Float32Array(accumMidSpec.length);
+            for (let i = 0; i < accumMidSpec.length; i++) {
+              avgMid[i] = accumMidSpec[i] / specFrames;
+            }
+            this.midNoiseProfile = avgMid;
+
+            const avgFast = new Float32Array(accumFastSpec.length);
+            for (let i = 0; i < accumFastSpec.length; i++) {
+              avgFast[i] = accumFastSpec[i] / specFrames;
+            }
+            this.fastNoiseProfile = avgFast;
           }
 
           samples.sort((a, b) => a - b);
@@ -550,10 +579,26 @@ export class MicInputEngine {
     const dbJump = db - this.prevDb;
     this.prevDb = db;
 
-    // Learn stationary bass/room noise spectrum during quiet ambient frames
-    if (db < this.config.noiseGateDb - 2 && hop.samples16384) {
-      const quietBassSpec = computeMagnitudeSpectrum(hop.samples16384);
-      this.updateAmbientNoiseProfile(quietBassSpec);
+    // Learn stationary 3-band room noise spectra (hum, fan/coil whine) during quiet ambient frames
+    if (db < this.config.noiseGateDb - 2) {
+      if (hop.samples16384) {
+        const quietBassSpec = computeMagnitudeSpectrum(hop.samples16384);
+        this.updateAmbientNoiseProfile(quietBassSpec);
+      }
+      if (hop.samples4096) {
+        this.midNoiseProfile = this.updateEma(
+          this.midNoiseProfile,
+          computeMagnitudeSpectrum(hop.samples4096),
+          0.08
+        );
+      }
+      if (hop.samples2048) {
+        this.fastNoiseProfile = this.updateEma(
+          this.fastNoiseProfile,
+          computeMagnitudeSpectrum(hop.samples2048),
+          0.08
+        );
+      }
     }
 
     let detected: DetectedPitch[] = [];
@@ -598,6 +643,14 @@ export class MicInputEngine {
             bassNoiseProfile:
               this.noiseProfile && this.noiseProfile.length * 2 === bassPcm.length
                 ? this.noiseProfile
+                : null,
+            midNoiseProfile:
+              this.midNoiseProfile && this.midNoiseProfile.length * 2 === hop.samples4096.length
+                ? this.midNoiseProfile
+                : null,
+            fastNoiseProfile:
+              this.fastNoiseProfile && this.fastNoiseProfile.length * 2 === hop.samples2048.length
+                ? this.fastNoiseProfile
                 : null,
             prevFastSpec: this.shortFastSpec,
             prevMidSpec: this.shortMidSpec,

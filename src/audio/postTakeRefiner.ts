@@ -152,7 +152,21 @@ export function cleanRecordedNotes(
         (p) => p >= curEnd - 0.025 && p <= next.startTime + 0.03
       );
 
-      if (gap >= -0.015 && gap <= 0.028 && !hasStrikeBetween) {
+      const isStaleAdjacentTailSplit =
+        gap >= -0.015 &&
+        gap <= 0.095 &&
+        next.duration <= 0.17 &&
+        cur.duration >= 0.35 &&
+        sorted.some(
+          (other) =>
+            other.midi !== cur.midi &&
+            Math.abs(other.midi - cur.midi) <= 2 &&
+            other.startTime >= next.startTime - 0.03 &&
+            other.startTime <= next.startTime + 0.14 &&
+            other.duration > next.duration * 1.8
+        );
+
+      if ((gap >= -0.015 && gap <= 0.028 && !hasStrikeBetween) || isStaleAdjacentTailSplit) {
         const newEnd = Math.max(curEnd, next.startTime + next.duration);
         cur = {
           ...cur,
@@ -171,10 +185,37 @@ export function cleanRecordedNotes(
     merged.push(cur);
   }
 
-  // Strip ultra-short (<45ms) low-energy noise blips
-  return merged
+  // Strip ultra-short (<45ms) low-energy noise blips AND short pre-attack/decay harmonic ghosts
+  // sitting at +12/+19/+24/+28 above a much longer/stronger lower note sounding at the same time
+  const baseFiltered = merged
     .filter((n) => n.duration >= 0.045 || n.velocity >= 0.62)
     .sort((a, b) => a.startTime - b.startTime || a.midi - b.midi);
+
+  const HARMONIC_GHOST_OFFSETS = new Set([12, 19, 24, 28, 31, 36]);
+  return baseFiltered.filter((cand) => {
+    // Only consider pruning short (< 180ms) harmonic transients
+    if (cand.duration >= 0.18) return true;
+    for (const lower of baseFiltered) {
+      if (lower === cand || lower.midi >= cand.midi) continue;
+      const interval = cand.midi - lower.midi;
+      if (!HARMONIC_GHOST_OFFSETS.has(interval)) continue;
+      const lowerEnd = lower.startTime + lower.duration;
+      const candEnd = cand.startTime + cand.duration;
+      // Pre-attack Band-2 overtone blip starting up to 165ms before slower Band-1 bass confirmation
+      // and vanishing once the bass note locks in, OR weak short overtone blip inside lower note's ring
+      const isPreAttackBassOvertone =
+        cand.startTime >= lower.startTime - 0.165 &&
+        cand.startTime <= lower.startTime + 0.03 &&
+        candEnd <= lower.startTime + 0.14;
+      const isOverlapOvertone =
+        cand.startTime >= lower.startTime - 0.11 &&
+        cand.startTime <= lowerEnd + 0.05;
+      if ((isPreAttackBassOvertone || isOverlapOvertone) && lower.duration > cand.duration * 1.6) {
+        return false;
+      }
+    }
+    return true;
+  });
 }
 
 /**
@@ -203,7 +244,9 @@ export function refineRecordedPianoTake(
     };
   }
 
-  // 1. Estimate ambient noise floor & bass spectrum from the quietest 15% of frames in the take
+  // 1. Estimate ambient noise floor from the quietest 3% of frames in the take.
+  //    Using p03 instead of p15 prevents continuous music (>85% active audio) from
+  //    inflating the noise gate into musical sustain/soft-note levels.
   const hopSize = 1024; // ~21.3 ms at 48 kHz
   const dtMs = (hopSize / sampleRate) * 1000;
   const frameDbs: Array<{ start: number; db: number }> = [];
@@ -212,17 +255,21 @@ export function refineRecordedPianoTake(
   }
   frameDbs.sort((a, b) => a.db - b.db);
 
-  const quietCount = Math.max(1, Math.floor(frameDbs.length * 0.15));
-  const p15Db = frameDbs[quietCount - 1]?.db ?? -58;
+  const quietCount = Math.max(1, Math.floor(frameDbs.length * 0.03));
+  const p03Db = frameDbs[quietCount - 1]?.db ?? -58;
+  const hasTrueQuietFloor = p03Db < -36;
+  const ambientGateDb = hasTrueQuietFloor ? p03Db + 5 : -46;
   const effectiveGateDb =
     options.noiseGateDb !== undefined
-      ? Math.max(options.noiseGateDb - 3, p15Db + 6)
-      : Math.max(-56, Math.min(-30, p15Db + 7));
+      ? Math.max(options.noiseGateDb - 2, Math.min(options.noiseGateDb + 6, ambientGateDb))
+      : Math.max(-56, Math.min(-34, ambientGateDb));
 
   let bassNoiseProfile: Float32Array | null = null;
-  if (pcm.length >= 16384 && p15Db < effectiveGateDb - 3) {
-    // Only capture a 16384-sample stationary noise profile if an entire contiguous 16384 span is quiet
-    const quietCeilingDb = p15Db + 3;
+  let midNoiseProfile: Float32Array | null = null;
+  let fastNoiseProfile: Float32Array | null = null;
+  if (pcm.length >= 16384 && hasTrueQuietFloor && p03Db < effectiveGateDb - 2) {
+    // Capture stationary room-noise profiles for all 3 STFT bands from a contiguous quiet span
+    const quietCeilingDb = p03Db + 3.5;
     for (let start = 0; start + 16384 <= pcm.length; start += 2048) {
       let allQuiet = true;
       for (let sub = start; sub < start + 16384; sub += 2048) {
@@ -233,6 +280,8 @@ export function refineRecordedPianoTake(
       }
       if (allQuiet) {
         bassNoiseProfile = computeMagnitudeSpectrum(pcm.subarray(start, start + 16384));
+        midNoiseProfile = computeMagnitudeSpectrum(pcm.subarray(start, start + 4096));
+        fastNoiseProfile = computeMagnitudeSpectrum(pcm.subarray(start, start + 2048));
         break;
       }
     }
@@ -276,7 +325,7 @@ export function refineRecordedPianoTake(
     if (db >= effectiveGateDb) {
       if (endSample >= 4096) {
         const samples4096 = pcm.subarray(endSample - 4096, endSample);
-        if (endSample >= 16384 && (hopIdx % 2 === 1 || !cachedBassSlice)) {
+        if (endSample >= 16384) {
           cachedBassSlice = pcm.subarray(endSample - 16384, endSample);
         }
         const bassInput = cachedBassSlice ?? samples4096;
@@ -299,6 +348,8 @@ export function refineRecordedPianoTake(
               bassNoiseProfile && bassNoiseProfile.length * 2 === bassInput.length
                 ? bassNoiseProfile
                 : null,
+            midNoiseProfile,
+            fastNoiseProfile,
             prevFastSpec,
             prevMidSpec,
             prevBassSpec,

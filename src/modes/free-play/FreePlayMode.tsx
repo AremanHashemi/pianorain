@@ -26,7 +26,7 @@ import {
   type RecordedNoteEvent,
   type SongData,
 } from '../../music/midiParser';
-import { midiToNoteName } from '../../music/notes';
+import { KEYBOARD_RANGES, midiToNoteName } from '../../music/notes';
 import { usePiano } from '../../store/PianoContext';
 import { GrandStaffSvg } from '../sight-reading/GrandStaffSvg';
 
@@ -41,6 +41,7 @@ export const FreePlayMode: React.FC = () => {
     openSongInTrainer,
     micRunning,
     micConfig,
+    keyboardRange,
     gateMicForAudioPrompt,
   } = usePiano();
 
@@ -220,11 +221,16 @@ export const FreePlayMode: React.FC = () => {
       // Pass 2: High-precision background Web Worker Studio Refinement on captured PCM audio
       const capturedAudio = micInputEngine.stopTakeCapture();
       if (capturedAudio && capturedAudio.pcm.length >= 4096) {
+        const rangeCfg = KEYBOARD_RANGES[keyboardRange];
+        const refinerMinMidi = Math.max(21, Math.min(36, rangeCfg.minMidi));
+        const refinerMaxMidi = Math.min(108, Math.max(96, rangeCfg.maxMidi));
         setIsRefiningTake(true);
         void runPostTakeRefinerAsync(capturedAudio.pcm, capturedAudio.sampleRate, allLive, {
           a4Hz: micConfig.a4Hz,
           sensitivity: micConfig.sensitivity,
           noiseGateDb: micConfig.noiseGateDb,
+          minMidi: refinerMinMidi,
+          maxMidi: refinerMaxMidi,
         })
           .then((res) => {
             if (res.refinedFromAudio && res.notes.length > 0) {
