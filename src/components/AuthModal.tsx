@@ -18,7 +18,12 @@ import {
 } from 'lucide-react';
 import { PROFILE_AVATAR_COLORS, useAuth } from '../store/AuthContext';
 import { usePiano } from '../store/PianoContext';
-import { GUEST_PROGRESS_KEY, hasMeaningfulProgress, loadAccountProgress } from '../storage/progressMerge';
+import {
+  GUEST_PROGRESS_KEY,
+  hasMeaningfulProgress,
+  loadAccountProgress,
+  MAX_BACKUP_JSON_BYTES,
+} from '../storage/progressMerge';
 
 type ModalTab = 'cloud' | 'local' | 'backup';
 type EmailFlow = 'signin' | 'signup' | 'reset';
@@ -124,6 +129,9 @@ export const AuthModal: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
+      if (file.size > MAX_BACKUP_JSON_BYTES) {
+        throw new Error('Backup file is too large (maximum size is 2 MB).');
+      }
       const text = await file.text();
       importProgressBackup(text, importStrategy);
       setBackupMessage({
@@ -425,10 +433,10 @@ export const AuthModal: React.FC = () => {
                             <input
                               type="password"
                               required
-                              minLength={6}
+                              minLength={8}
                               value={password}
                               onChange={(e) => setPassword(e.target.value)}
-                              placeholder="At least 6 characters"
+                              placeholder="At least 8 characters"
                               className="w-full rounded-xl border border-slate-700 bg-[#0b0e14] px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
                             />
                           </div>

@@ -6,10 +6,16 @@ dist/
 dist-ssr/
 *.tsbuildinfo
 
-# Local environment secrets (keep .env.example tracked)
+# Local environment & secret files (keep .env.example tracked)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.pem
+*.key
+*serviceAccount*.json
+.firebase/
+firebase-debug*.log
+firestore-debug*.log
 
 # Logs & OS/Editor files
 npm-debug.log*

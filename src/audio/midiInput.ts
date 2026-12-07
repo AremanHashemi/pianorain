@@ -4,6 +4,12 @@ export interface MidiNoteCallbackEvent {
   velocity: number;
 }
 
+export interface MidiConnectResult {
+  ok: boolean;
+  devices: string[];
+  error?: string;
+}
+
 export class MidiInputEngine {
   private access: MIDIAccess | null = null;
   private callback?: (ev: MidiNoteCallbackEvent) => void;
@@ -12,22 +18,41 @@ export class MidiInputEngine {
   public async connect(
     callback: (ev: MidiNoteCallbackEvent) => void,
     onDevicesChange?: (names: string[]) => void
-  ): Promise<string[]> {
+  ): Promise<MidiConnectResult> {
     this.callback = callback;
     this.onDevicesChange = onDevicesChange;
 
     if (typeof navigator === 'undefined' || !('requestMIDIAccess' in navigator)) {
-      return [];
+      return {
+        ok: false,
+        devices: [],
+        error: 'Web MIDI is not supported in this browser.',
+      };
     }
 
     try {
-      this.access = await navigator.requestMIDIAccess();
+      this.access = await navigator.requestMIDIAccess({ sysex: false });
       this.bindInputs();
       this.access.onstatechange = () => this.bindInputs();
-      return this.getConnectedNames();
+      return { ok: true, devices: this.getConnectedNames() };
     } catch {
-      return [];
+      return {
+        ok: false,
+        devices: [],
+        error: 'MIDI permission was denied. Allow MIDI access in your browser site settings to connect.',
+      };
     }
+  }
+
+  public disconnect(): void {
+    if (this.access) {
+      this.access.onstatechange = null;
+      this.access.inputs.forEach((input) => {
+        input.onmidimessage = null;
+      });
+      this.access = null;
+    }
+    this.onDevicesChange?.([]);
   }
 
   public getConnectedNames(): string[] {

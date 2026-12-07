@@ -79,6 +79,21 @@ function saveActiveLocalProfileId(id: string | null): void {
   }
 }
 
+const MIN_PASSWORD_LENGTH = 8;
+
+function sanitizePhotoUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === 'https:') {
+      return parsed.toString().slice(0, 512);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function formatFirebaseAuthError(err: unknown): string {
   const code =
     err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
@@ -94,7 +109,7 @@ function formatFirebaseAuthError(err: unknown): string {
     case 'auth/email-already-in-use':
       return 'An account with this email already exists. Try signing in instead.';
     case 'auth/weak-password':
-      return 'Password should be at least 6 characters.';
+      return `Password should be at least ${MIN_PASSWORD_LENGTH} characters.`;
     case 'auth/popup-closed-by-user':
       return 'Sign-in popup was closed before completing.';
     case 'auth/popup-blocked':
@@ -144,6 +159,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [displayNameOverride, setDisplayNameOverride] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(isFirebaseConfigured);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -166,6 +182,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
       setFirebaseUser(fbUser);
+      setDisplayNameOverride(null);
       setAuthLoading(false);
       if (!fbUser) {
         setSyncStatus('local');
@@ -180,9 +197,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const fallbackName = firebaseUser.email?.split('@')[0] || 'Pianist';
       return {
         uid: firebaseUser.uid,
-        displayName: firebaseUser.displayName?.trim() || fallbackName,
+        displayName: displayNameOverride || firebaseUser.displayName?.trim() || fallbackName,
         email: firebaseUser.email,
-        photoURL: firebaseUser.photoURL,
+        photoURL: sanitizePhotoUrl(firebaseUser.photoURL),
         isGuest: false,
         provider: 'firebase',
       };
@@ -212,7 +229,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isGuest: true,
       provider: 'guest',
     };
-  }, [firebaseUser, activeLocalProfileId, localProfiles]);
+  }, [firebaseUser, displayNameOverride, activeLocalProfileId, localProfiles]);
 
   const activeStorageKey = useMemo(() => getProgressStorageKey(user), [user]);
 
@@ -276,14 +293,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAuthError('Firebase is not configured yet. Add VITE_FIREBASE_* keys to .env.');
         return false;
       }
+      if (password.length < MIN_PASSWORD_LENGTH) {
+        setAuthError(`Password should be at least ${MIN_PASSWORD_LENGTH} characters.`);
+        return false;
+      }
       setAuthBusy(true);
       setAuthError(null);
       try {
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-        const trimmedName = displayName.trim();
+        const trimmedName = displayName.trim().slice(0, 120);
         if (trimmedName) {
           await updateProfile(cred.user, { displayName: trimmedName });
-          setFirebaseUser({ ...cred.user, displayName: trimmedName } as User);
+          setDisplayNameOverride(trimmedName);
         }
         setAuthModalOpen(false);
         return true;

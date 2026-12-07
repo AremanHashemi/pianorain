@@ -14,7 +14,6 @@ import type { SongData } from '../music/midiParser';
 import { KEYBOARD_RANGES, type KeyboardRangeId } from '../music/notes';
 import type { ScaleType } from '../music/scales';
 import { BUILTIN_SONGS } from '../music/songLibrary';
-import { handleSpotifyOAuthCallback } from '../services/spotifyApi';
 import {
   deleteCloudCustomSong,
   isOfflineError,
@@ -70,8 +69,7 @@ export type AppMode =
   | 'scales-chords'
   | 'sight-reading'
   | 'free-play'
-  | 'progress'
-  | 'spotify-match';
+  | 'progress';
 export type NoteSource = 'mic' | 'midi' | 'keyboard' | 'pointer';
 
 export interface ActiveNoteState {
@@ -188,6 +186,10 @@ interface PianoContextValue {
   setEchoGuard: (v: boolean) => void;
   synthVolume: number;
   setSynthVolume: (v: number) => void;
+  midiEnabled: boolean;
+  midiConnecting: boolean;
+  midiError: string | null;
+  setMidiEnabled: (enabled: boolean) => Promise<void>;
   midiDevices: string[];
   calibrationOpen: boolean;
   setCalibrationOpen: (open: boolean) => void;
@@ -225,7 +227,6 @@ interface PianoContextValue {
   setUnlockAllLessons: (unlock: boolean) => void;
   clearActiveLesson: () => void;
   resetDailyProgress: () => void;
-  spotifyCallbackError: string | null;
 }
 
 const PianoContext = createContext<PianoContextValue | null>(null);
@@ -238,16 +239,6 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     loadAccountProgress(activeStorageKey)
   );
   const [mode, setMode] = useState<AppMode>('daily-guide');
-  const [spotifyCallbackError, setSpotifyCallbackError] = useState<string | null>(null);
-
-  useEffect(() => {
-    void handleSpotifyOAuthCallback().then((res) => {
-      if (res.handled) {
-        setMode('spotify-match');
-        if (res.error) setSpotifyCallbackError(res.error);
-      }
-    });
-  }, []);
   const [activeNotes, setActiveNotes] = useState<Map<number, ActiveNoteState>>(() => new Map());
   const [showComputerKeys, setShowComputerKeys] = useState(false);
   const [keyHints, setKeyHints] = useState<Map<number, KeyboardKeyHint>>(() => new Map());
@@ -265,6 +256,8 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     isRunning: false,
   });
   const [midiDevices, setMidiDevices] = useState<string[]>([]);
+  const [midiConnecting, setMidiConnecting] = useState(false);
+  const [midiError, setMidiError] = useState<string | null>(null);
   const [calibrationOpen, setCalibrationOpen] = useState(false);
 
   const listenersRef = useRef<Set<NoteEventListener>>(new Set());
@@ -533,19 +526,56 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   }, [triggerNoteOn, triggerNoteOff]);
 
-  // Connect optional Web MIDI silently on mount
+  const handleMidiEvent = useCallback(
+    (ev: { type: 'noteon' | 'noteoff'; midi: number; velocity: number }) => {
+      if (ev.type === 'noteon') {
+        triggerNoteOn(ev.midi, ev.velocity, 'midi');
+      } else {
+        triggerNoteOff(ev.midi, 'midi');
+      }
+    },
+    [triggerNoteOn, triggerNoteOff]
+  );
+
+  // Only connect Web MIDI if the user has explicitly opted in via Settings
   useEffect(() => {
-    void midiInputEngine.connect(
-      (ev) => {
-        if (ev.type === 'noteon') {
-          triggerNoteOn(ev.midi, ev.velocity, 'midi');
-        } else {
-          triggerNoteOff(ev.midi, 'midi');
+    if (!deviceSettings.midiEnabled) {
+      midiInputEngine.disconnect();
+      return;
+    }
+
+    let cancelled = false;
+    setMidiConnecting(true);
+    setMidiError(null);
+
+    void midiInputEngine
+      .connect(handleMidiEvent, (names) => {
+        if (!cancelled) setMidiDevices(names);
+      })
+      .then((res) => {
+        if (cancelled) return;
+        setMidiConnecting(false);
+        if (!res.ok) {
+          setMidiError(res.error ?? 'Unable to connect to MIDI.');
+          setDeviceSettings((d) => (d.midiEnabled ? { ...d, midiEnabled: false } : d));
         }
-      },
-      (names) => setMidiDevices(names)
-    );
-  }, [triggerNoteOn, triggerNoteOff]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [deviceSettings.midiEnabled, handleMidiEvent]);
+
+  const setMidiEnabled = useCallback(async (enabled: boolean) => {
+    setMidiError(null);
+    if (!enabled) {
+      midiInputEngine.disconnect();
+      setMidiDevices([]);
+      setDeviceSettings((d) => ({ ...d, midiEnabled: false }));
+      return;
+    }
+    setDeviceSettings((d) => ({ ...d, midiEnabled: true }));
+  }, []);
 
   // Computer keyboard piano input
   useEffect(() => {
@@ -1050,6 +1080,10 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setEchoGuard: (v) => setDeviceSettings((d) => ({ ...d, echoGuard: v })),
     synthVolume: deviceSettings.synthVolume,
     setSynthVolume: (v) => setDeviceSettings((d) => ({ ...d, synthVolume: v })),
+    midiEnabled: deviceSettings.midiEnabled,
+    midiConnecting,
+    midiError,
+    setMidiEnabled,
     midiDevices,
     calibrationOpen,
     setCalibrationOpen,
@@ -1081,7 +1115,6 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setUnlockAllLessons,
     clearActiveLesson,
     resetDailyProgress,
-    spotifyCallbackError,
   };
 
   return <PianoContext.Provider value={value}>{children}</PianoContext.Provider>;

@@ -79,6 +79,7 @@ export interface DeviceSettings {
   showFingerNumbers: boolean;
   echoGuard: boolean;
   synthVolume: number;
+  midiEnabled: boolean;
   micConfig: MicEngineConfig;
 }
 

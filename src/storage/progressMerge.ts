@@ -1,5 +1,5 @@
 import { getTodayDateKey } from '../music/curriculum';
-import type { SongData } from '../music/midiParser';
+import type { SongData, SongDifficulty, SongGenre, SongNote } from '../music/midiParser';
 import type {
   AccountProgressState,
   ChordProgMasteryRecord,
@@ -21,6 +21,121 @@ export const ACTIVE_LOCAL_PROFILE_KEY = 'pianorain_active_local_profile_v1';
 
 export const MAX_PRACTICE_SESSIONS = 300;
 export const MAX_PRACTICE_DATES = 90;
+export const MAX_CUSTOM_SONGS = 50;
+export const MAX_CUSTOM_SONG_NOTES = 10000;
+export const MAX_DELETED_SONG_IDS = 200;
+export const MAX_BACKUP_JSON_BYTES = 2 * 1024 * 1024; // 2 MB
+const MAX_MAP_ENTRIES = 500;
+
+const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const SAFE_CUSTOM_SONG_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const VALID_DIFFICULTIES = new Set<SongDifficulty>(['beginner', 'early', 'intermediate', 'advanced']);
+const VALID_GENRES = new Set<SongGenre>(['classic-rock', 'pop', 'classical', 'traditional', 'custom']);
+const VALID_SESSION_MODES = new Set([
+  'daily-guide',
+  'falling-notes',
+  'scales-chords',
+  'sight-reading',
+  'free-play',
+]);
+
+export function isSafeObjectKey(key: string): boolean {
+  return (
+    typeof key === 'string' &&
+    key.length > 0 &&
+    key.length <= 128 &&
+    !UNSAFE_OBJECT_KEYS.has(key)
+  );
+}
+
+export function isValidCustomSongId(id: unknown): id is string {
+  return typeof id === 'string' && SAFE_CUSTOM_SONG_ID_RE.test(id) && !UNSAFE_OBJECT_KEYS.has(id);
+}
+
+function clampFinite(value: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+export function sanitizeCustomSong(raw: unknown): SongData | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Partial<SongData>;
+  if (!isValidCustomSongId(s.id)) return null;
+  if (!Array.isArray(s.notes)) return null;
+
+  const notes: SongNote[] = [];
+  const limit = Math.min(s.notes.length, MAX_CUSTOM_SONG_NOTES);
+  for (let i = 0; i < limit; i++) {
+    const rawNote = s.notes[i];
+    if (!rawNote || typeof rawNote !== 'object') continue;
+    const midi = Math.round(Number(rawNote.midi));
+    const startTime = Number(rawNote.startTime);
+    const duration = Number(rawNote.duration);
+    if (!Number.isInteger(midi) || midi < 21 || midi > 108) continue;
+    if (!Number.isFinite(startTime) || startTime < 0 || startTime > 3600) continue;
+    if (!Number.isFinite(duration) || duration <= 0) continue;
+
+    const fingerVal = Number(rawNote.finger);
+    const finger =
+      Number.isInteger(fingerVal) && fingerVal >= 1 && fingerVal <= 5
+        ? (fingerVal as 1 | 2 | 3 | 4 | 5)
+        : undefined;
+
+    notes.push({
+      id:
+        typeof rawNote.id === 'string' && rawNote.id.length > 0 && rawNote.id.length <= 80
+          ? rawNote.id
+          : `${s.id}-n-${i}`,
+      midi,
+      startTime: Number(startTime.toFixed(4)),
+      duration: Number(Math.max(0.02, Math.min(30, duration)).toFixed(4)),
+      velocity: Number(clampFinite(rawNote.velocity, 0.05, 1, 0.75).toFixed(3)),
+      hand: rawNote.hand === 'left' ? 'left' : 'right',
+      ...(finger !== undefined ? { finger } : {}),
+    });
+  }
+
+  notes.sort((a, b) => a.startTime - b.startTime || a.midi - b.midi);
+  const duration = notes.reduce((max, n) => Math.max(max, n.startTime + n.duration), 0);
+
+  const rawTs = Array.isArray(s.timeSignature) ? s.timeSignature : [4, 4];
+  const tsNum = Math.round(clampFinite(rawTs[0], 1, 16, 4));
+  const tsDen = Math.round(clampFinite(rawTs[1], 1, 16, 4));
+
+  const title =
+    typeof s.title === 'string' && s.title.trim().length > 0
+      ? s.title.trim().slice(0, 160)
+      : 'Imported Song';
+  const composer =
+    typeof s.composer === 'string' && s.composer.trim().length > 0
+      ? s.composer.trim().slice(0, 120)
+      : 'Custom MIDI';
+  const difficulty: SongDifficulty = VALID_DIFFICULTIES.has(s.difficulty as SongDifficulty)
+    ? (s.difficulty as SongDifficulty)
+    : 'intermediate';
+  const genre: SongGenre | undefined = VALID_GENRES.has(s.genre as SongGenre)
+    ? (s.genre as SongGenre)
+    : undefined;
+  const description =
+    typeof s.description === 'string' && s.description.trim().length > 0
+      ? s.description.trim().slice(0, 300)
+      : undefined;
+
+  return {
+    id: s.id,
+    title,
+    composer,
+    difficulty,
+    ...(genre ? { genre } : {}),
+    bpm: Math.round(clampFinite(s.bpm, 20, 300, 110)),
+    timeSignature: [tsNum, tsDen],
+    duration: Number(duration.toFixed(4)),
+    notes,
+    ...(description ? { description } : {}),
+    isCustom: true,
+  };
+}
 
 export const DEFAULT_DEVICE_SETTINGS: DeviceSettings = {
   keyboardRange: '61',
@@ -28,6 +143,7 @@ export const DEFAULT_DEVICE_SETTINGS: DeviceSettings = {
   showFingerNumbers: true,
   echoGuard: true,
   synthVolume: 0.72,
+  midiEnabled: false,
   micConfig: {
     mode: 'auto',
     noiseGateDb: -48,
@@ -172,6 +288,7 @@ export function sanitizeDeviceSettings(raw: unknown): DeviceSettings {
       typeof obj.synthVolume === 'number' && Number.isFinite(obj.synthVolume)
         ? Math.max(0, Math.min(1, obj.synthVolume))
         : DEFAULT_DEVICE_SETTINGS.synthVolume,
+    midiEnabled: typeof obj.midiEnabled === 'boolean' ? obj.midiEnabled : DEFAULT_DEVICE_SETTINGS.midiEnabled,
     micConfig: {
       ...DEFAULT_DEVICE_SETTINGS.micConfig,
       ...(obj.micConfig && typeof obj.micConfig === 'object' ? obj.micConfig : {}),
@@ -190,27 +307,31 @@ export function sanitizeAccountProgress(raw: unknown): AccountProgressState {
 
   const dailyStepsCompleted: Record<string, string[]> = {};
   if (rawDp.dailyStepsCompleted && typeof rawDp.dailyStepsCompleted === 'object') {
-    for (const [k, v] of Object.entries(rawDp.dailyStepsCompleted)) {
-      if (Array.isArray(v)) dailyStepsCompleted[k] = uniqueStrings(v);
+    for (const [k, v] of Object.entries(rawDp.dailyStepsCompleted).slice(0, MAX_MAP_ENTRIES)) {
+      if (isSafeObjectKey(k) && Array.isArray(v)) {
+        dailyStepsCompleted[k] = uniqueStrings(v).slice(0, 100);
+      }
     }
   }
 
   const dailyLessonsCompleted: Record<string, string[]> = {};
   if (rawDp.dailyLessonsCompleted && typeof rawDp.dailyLessonsCompleted === 'object') {
-    for (const [k, v] of Object.entries(rawDp.dailyLessonsCompleted)) {
-      if (Array.isArray(v)) dailyLessonsCompleted[k] = uniqueStrings(v);
+    for (const [k, v] of Object.entries(rawDp.dailyLessonsCompleted).slice(0, MAX_MAP_ENTRIES)) {
+      if (isSafeObjectKey(k) && Array.isArray(v)) {
+        dailyLessonsCompleted[k] = uniqueStrings(v).slice(0, 100);
+      }
     }
   }
 
   const songScores: Record<string, SongScoreRecord> = {};
   if (obj.songScores && typeof obj.songScores === 'object') {
-    for (const [songId, rec] of Object.entries(obj.songScores)) {
-      if (rec && typeof rec === 'object') {
+    for (const [songId, rec] of Object.entries(obj.songScores).slice(0, MAX_MAP_ENTRIES)) {
+      if (isSafeObjectKey(songId) && rec && typeof rec === 'object') {
         songScores[songId] = {
-          bestAccuracy: Number(rec.bestAccuracy) || 0,
-          bestScore: Number(rec.bestScore) || 0,
-          plays: Number(rec.plays) || 0,
-          lastPlayedAt: Number(rec.lastPlayedAt) || 0,
+          bestAccuracy: clampFinite(rec.bestAccuracy, 0, 100, 0),
+          bestScore: Math.max(0, Number(rec.bestScore) || 0),
+          plays: Math.max(0, Math.round(Number(rec.plays) || 0)),
+          lastPlayedAt: Math.max(0, Number(rec.lastPlayedAt) || 0),
         };
       }
     }
@@ -218,12 +339,12 @@ export function sanitizeAccountProgress(raw: unknown): AccountProgressState {
 
   const sightReadingStats: Record<number, SightReadingNoteStat> = {};
   if (obj.sightReadingStats && typeof obj.sightReadingStats === 'object') {
-    for (const [midiKey, stat] of Object.entries(obj.sightReadingStats)) {
+    for (const [midiKey, stat] of Object.entries(obj.sightReadingStats).slice(0, 128)) {
       const midi = Number(midiKey);
-      if (Number.isInteger(midi) && stat && typeof stat === 'object') {
+      if (Number.isInteger(midi) && midi >= 21 && midi <= 108 && stat && typeof stat === 'object') {
         sightReadingStats[midi] = {
-          hits: Math.max(0, Number(stat.hits) || 0),
-          misses: Math.max(0, Number(stat.misses) || 0),
+          hits: Math.max(0, Math.round(Number(stat.hits) || 0)),
+          misses: Math.max(0, Math.round(Number(stat.misses) || 0)),
         };
       }
     }
@@ -233,31 +354,31 @@ export function sanitizeAccountProgress(raw: unknown): AccountProgressState {
   const progressions: Record<string, ChordProgMasteryRecord> = {};
   if (obj.scalesChordsStats && typeof obj.scalesChordsStats === 'object') {
     if (obj.scalesChordsStats.scales && typeof obj.scalesChordsStats.scales === 'object') {
-      for (const [k, rec] of Object.entries(obj.scalesChordsStats.scales)) {
-        if (rec && typeof rec === 'object') {
+      for (const [k, rec] of Object.entries(obj.scalesChordsStats.scales).slice(0, MAX_MAP_ENTRIES)) {
+        if (isSafeObjectKey(k) && rec && typeof rec === 'object') {
           scales[k] = {
-            key: rec.key || k,
-            rootPc: Number(rec.rootPc) || 0,
+            key: typeof rec.key === 'string' && rec.key.length <= 128 ? rec.key : k,
+            rootPc: Math.round(clampFinite(rec.rootPc, 0, 11, 0)),
             scaleType: rec.scaleType || 'major',
             hand: rec.hand === 'left' ? 'left' : 'right',
-            completions: Math.max(0, Number(rec.completions) || 0),
-            cleanRuns: Math.max(0, Number(rec.cleanRuns) || 0),
-            bestAccuracy: Math.max(0, Math.min(100, Number(rec.bestAccuracy) || 0)),
-            lastPracticedAt: Number(rec.lastPracticedAt) || 0,
+            completions: Math.max(0, Math.round(Number(rec.completions) || 0)),
+            cleanRuns: Math.max(0, Math.round(Number(rec.cleanRuns) || 0)),
+            bestAccuracy: clampFinite(rec.bestAccuracy, 0, 100, 0),
+            lastPracticedAt: Math.max(0, Number(rec.lastPracticedAt) || 0),
           };
         }
       }
     }
     if (obj.scalesChordsStats.progressions && typeof obj.scalesChordsStats.progressions === 'object') {
-      for (const [k, rec] of Object.entries(obj.scalesChordsStats.progressions)) {
-        if (rec && typeof rec === 'object') {
+      for (const [k, rec] of Object.entries(obj.scalesChordsStats.progressions).slice(0, MAX_MAP_ENTRIES)) {
+        if (isSafeObjectKey(k) && rec && typeof rec === 'object') {
           progressions[k] = {
-            key: rec.key || k,
-            rootPc: Number(rec.rootPc) || 0,
-            progressionId: String(rec.progressionId || ''),
+            key: typeof rec.key === 'string' && rec.key.length <= 128 ? rec.key : k,
+            rootPc: Math.round(clampFinite(rec.rootPc, 0, 11, 0)),
+            progressionId: String(rec.progressionId || '').slice(0, 80),
             hand: rec.hand === 'left' ? 'left' : 'right',
-            completedLoops: Math.max(0, Number(rec.completedLoops) || 0),
-            lastPracticedAt: Number(rec.lastPracticedAt) || 0,
+            completedLoops: Math.max(0, Math.round(Number(rec.completedLoops) || 0)),
+            lastPracticedAt: Math.max(0, Number(rec.lastPracticedAt) || 0),
           };
         }
       }
@@ -266,15 +387,24 @@ export function sanitizeAccountProgress(raw: unknown): AccountProgressState {
 
   const practiceSessions: PracticeSessionRecord[] = Array.isArray(obj.practiceSessions)
     ? obj.practiceSessions
-        .filter((s): s is PracticeSessionRecord => Boolean(s && typeof s === 'object' && typeof s.id === 'string'))
+        .filter((s): s is PracticeSessionRecord =>
+          Boolean(
+            s &&
+              typeof s === 'object' &&
+              typeof s.id === 'string' &&
+              s.id.length > 0 &&
+              s.id.length <= 80 &&
+              VALID_SESSION_MODES.has(s.mode)
+          )
+        )
         .map((s) => ({
           id: s.id,
           mode: s.mode,
-          dateKey: typeof s.dateKey === 'string' ? s.dateKey : getTodayDateKey(),
-          startedAt: Number(s.startedAt) || 0,
-          durationSec: Math.max(1, Math.round(Number(s.durationSec) || 1)),
-          label: String(s.label || 'Practice Session'),
-          ...(s.itemId ? { itemId: String(s.itemId) } : {}),
+          dateKey: typeof s.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.dateKey) ? s.dateKey : getTodayDateKey(),
+          startedAt: Math.max(0, Number(s.startedAt) || 0),
+          durationSec: Math.max(1, Math.min(7200, Math.round(Number(s.durationSec) || 1))),
+          label: String(s.label || 'Practice Session').slice(0, 160),
+          ...(s.itemId ? { itemId: String(s.itemId).slice(0, 80) } : {}),
           ...(typeof s.accuracy === 'number' ? { accuracy: Math.max(0, Math.min(100, Math.round(s.accuracy))) } : {}),
           ...(typeof s.xpEarned === 'number' ? { xpEarned: Math.max(0, Math.round(s.xpEarned)) } : {}),
         }))
@@ -282,8 +412,21 @@ export function sanitizeAccountProgress(raw: unknown): AccountProgressState {
         .slice(0, MAX_PRACTICE_SESSIONS)
     : [];
 
-  const customSongs: SongData[] = Array.isArray(obj.customSongs)
-    ? obj.customSongs.filter((s): s is SongData => Boolean(s && typeof s === 'object' && typeof s.id === 'string' && Array.isArray(s.notes)))
+  const customSongs: SongData[] = [];
+  if (Array.isArray(obj.customSongs)) {
+    const seenSongIds = new Set<string>();
+    for (const rawSong of obj.customSongs) {
+      if (customSongs.length >= MAX_CUSTOM_SONGS) break;
+      const sanitized = sanitizeCustomSong(rawSong);
+      if (sanitized && !seenSongIds.has(sanitized.id)) {
+        seenSongIds.add(sanitized.id);
+        customSongs.push(sanitized);
+      }
+    }
+  }
+
+  const deletedCustomSongIds = Array.isArray(obj.deletedCustomSongIds)
+    ? Array.from(new Set(obj.deletedCustomSongIds.filter(isValidCustomSongId))).slice(0, MAX_DELETED_SONG_IDS)
     : [];
 
   return {
@@ -308,8 +451,8 @@ export function sanitizeAccountProgress(raw: unknown): AccountProgressState {
     scalesChordsStats: { scales, progressions },
     practiceSessions,
     customSongs,
-    deletedCustomSongIds: Array.isArray(obj.deletedCustomSongIds) ? uniqueStrings(obj.deletedCustomSongIds) : [],
-    updatedAt: Number(obj.updatedAt) || 0,
+    deletedCustomSongIds,
+    updatedAt: Math.max(0, Number(obj.updatedAt) || 0),
   };
 }
 
@@ -555,8 +698,11 @@ export function buildProgressBackupPayload(
 }
 
 export function parseProgressBackupJson(rawText: string): AccountProgressState {
+  if (typeof rawText !== 'string' || rawText.length > MAX_BACKUP_JSON_BYTES) {
+    throw new Error('Backup file exceeds the 2 MB size limit.');
+  }
   const parsed = JSON.parse(rawText) as Record<string, unknown>;
-  if (!parsed || typeof parsed !== 'object') {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('Invalid backup file format.');
   }
   if ('progress' in parsed && parsed.progress && typeof parsed.progress === 'object') {

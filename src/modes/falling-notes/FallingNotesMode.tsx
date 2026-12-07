@@ -16,7 +16,12 @@ import {
   X,
 } from 'lucide-react';
 import { pianoSynth } from '../../audio/pianoSynth';
-import { parseMidiToSong, type SongDifficulty, type SongNote } from '../../music/midiParser';
+import {
+  MAX_MIDI_FILE_BYTES,
+  parseMidiToSong,
+  type SongDifficulty,
+  type SongNote,
+} from '../../music/midiParser';
 import { midiToNoteName } from '../../music/notes';
 import { usePiano, type KeyboardKeyHint } from '../../store/PianoContext';
 import { WaterfallCanvas } from './WaterfallCanvas';
@@ -548,6 +553,10 @@ export const FallingNotesMode: React.FC = () => {
   const handleQuickMidiUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > MAX_MIDI_FILE_BYTES) {
+      e.target.value = '';
+      return;
+    }
     try {
       const buf = await file.arrayBuffer();
       const parsed = parseMidiToSong(buf, { title: file.name.replace(/\.(mid|midi)$/i, '') });

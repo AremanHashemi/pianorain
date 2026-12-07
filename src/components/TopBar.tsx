@@ -10,7 +10,6 @@ import {
   Mic,
   MicOff,
   Music2,
-  Radio,
   Shield,
   ShieldOff,
   SlidersHorizontal,
@@ -30,7 +29,6 @@ const MODE_TABS: Array<{ id: AppMode; label: string; icon: React.FC<{ className?
   { id: 'scales-chords', label: 'Scales & Chords', icon: Sparkles },
   { id: 'sight-reading', label: 'Sight-Reading', icon: BookOpen },
   { id: 'free-play', label: 'Free Play', icon: Disc3 },
-  { id: 'spotify-match', label: 'Spotify', icon: Radio },
   { id: 'progress', label: 'Progress', icon: BarChart3 },
 ];
 
@@ -55,6 +53,10 @@ export const TopBar: React.FC = () => {
     setShowComputerKeys,
     synthVolume,
     setSynthVolume,
+    midiEnabled,
+    midiConnecting,
+    midiError,
+    setMidiEnabled,
     midiDevices,
     dailyProgress,
   } = usePiano();
@@ -358,6 +360,39 @@ export const TopBar: React.FC = () => {
                       onChange={(e) => setSynthVolume(parseFloat(e.target.value))}
                       className="w-full"
                     />
+                  </div>
+
+                  <div className="space-y-1.5 border-t border-slate-800 pt-3">
+                    <label className="flex cursor-pointer items-center justify-between text-slate-300">
+                      <span className="flex items-center gap-1.5">
+                        <Keyboard className={`h-3.5 w-3.5 ${midiEnabled ? 'text-indigo-400' : 'text-slate-500'}`} />
+                        USB MIDI Keyboard
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={midiEnabled}
+                        disabled={midiConnecting}
+                        onChange={(e) => void setMidiEnabled(e.target.checked)}
+                        className="h-4 w-4 accent-emerald-500"
+                      />
+                    </label>
+                    <p className="text-[10px] leading-relaxed text-slate-500">
+                      Opt-in read-only key input for USB digital pianos. Browser will ask for MIDI permission when enabled.
+                    </p>
+                    {midiEnabled && (
+                      <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1.5 text-[10px] text-indigo-200">
+                        {midiConnecting
+                          ? 'Requesting browser MIDI access…'
+                          : midiDevices.length > 0
+                            ? `Connected: ${midiDevices.join(', ')}`
+                            : 'Listening — plug in a USB MIDI piano.'}
+                      </div>
+                    )}
+                    {midiError && (
+                      <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[10px] text-rose-200">
+                        {midiError}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

@@ -5,12 +5,15 @@ import {
   createEmptyAccountProgress,
   DEVICE_SETTINGS_KEY,
   GUEST_PROGRESS_KEY,
+  isValidCustomSongId,
   LEGACY_STORAGE_KEY,
   loadAccountProgress,
   loadDeviceSettings,
+  MAX_BACKUP_JSON_BYTES,
   mergeAccountProgress,
   migrateLegacyStorageIfNeeded,
   parseProgressBackupJson,
+  sanitizeAccountProgress,
 } from '../progressMerge';
 
 function createMemoryStorage(): Storage {
@@ -190,5 +193,62 @@ describe('progressMerge & migration', () => {
     expect(restored.practiceSessions[0]?.label).toBe('C Major (RH)');
 
     expect(() => parseProgressBackupJson('{"unrelated": true}')).toThrow();
+  });
+
+  it('rejects path-traversal custom song IDs, prototype-polluting keys, and oversized backups', () => {
+    expect(isValidCustomSongId('custom-song_123')).toBe(true);
+    expect(isValidCustomSongId('../otherUser/doc')).toBe(false);
+    expect(isValidCustomSongId('a/b')).toBe(false);
+    expect(isValidCustomSongId('__proto__')).toBe(false);
+
+    const craftedJson = JSON.stringify({
+      dailyProgress: {
+        totalXp: 50,
+        dailyStepsCompleted: JSON.parse('{"__proto__":["bad"],"2026-12-07":["day-1-s1"]}'),
+      },
+      songScores: JSON.parse(
+        '{"constructor":{"bestAccuracy":99},"valid-song":{"bestAccuracy":150,"bestScore":100,"plays":2,"lastPlayedAt":1}}'
+      ),
+      customSongs: [
+        {
+          id: 'nested/path/attack',
+          title: 'Bad Path',
+          composer: 'X',
+          difficulty: 'beginner',
+          bpm: 120,
+          timeSignature: [4, 4],
+          duration: 1,
+          notes: [{ id: 'n1', midi: 60, startTime: 0, duration: 0.5, velocity: 0.8, hand: 'right' }],
+        },
+        {
+          id: 'safe-song-1',
+          title: 'A'.repeat(250),
+          composer: 'Tester',
+          difficulty: 'unknown-diff',
+          bpm: 999,
+          timeSignature: [4, 4],
+          duration: 1,
+          notes: [
+            { id: 'ok', midi: 60, startTime: 0, duration: 0.5, velocity: 0.8, hand: 'right' },
+            { id: 'oob', midi: 999, startTime: 1, duration: 0.5, velocity: 0.8, hand: 'right' },
+          ],
+        },
+      ],
+      deletedCustomSongIds: ['../escape', 'safe-deleted_1'],
+    });
+
+    const sanitized = sanitizeAccountProgress(JSON.parse(craftedJson));
+    expect(Object.prototype.hasOwnProperty.call(sanitized.dailyProgress.dailyStepsCompleted, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(sanitized.songScores, 'constructor')).toBe(false);
+    expect(sanitized.songScores['valid-song']?.bestAccuracy).toBe(100);
+    expect(sanitized.customSongs.map((s) => s.id)).toEqual(['safe-song-1']);
+    expect(sanitized.customSongs[0].title.length).toBe(160);
+    expect(sanitized.customSongs[0].bpm).toBe(300);
+    expect(sanitized.customSongs[0].difficulty).toBe('intermediate');
+    expect(sanitized.customSongs[0].notes.length).toBe(1);
+    expect(sanitized.deletedCustomSongIds).toEqual(['safe-deleted_1']);
+
+    const hugePayload = ' '.repeat(MAX_BACKUP_JSON_BYTES + 1);
+    expect(() => parseProgressBackupJson(hugePayload)).toThrow(/size limit/i);
   });
 });

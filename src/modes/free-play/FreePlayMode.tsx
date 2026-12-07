@@ -18,6 +18,7 @@ import { detectChord } from '../../music/chords';
 import {
   exportNotesToMidiBlob,
   inspectMidiBuffer,
+  MAX_MIDI_FILE_BYTES,
   parseMidiToSong,
   type MidiInspection,
   type RecordedNoteEvent,
@@ -241,6 +242,10 @@ export const FreePlayMode: React.FC = () => {
 
   const handleMidiFile = async (file: File) => {
     setImportError(null);
+    if (file.size > MAX_MIDI_FILE_BYTES) {
+      setImportError('MIDI file is too large (maximum size is 512 KB).');
+      return;
+    }
     try {
       const buf = await file.arrayBuffer();
       const info = inspectMidiBuffer(buf, file.name);

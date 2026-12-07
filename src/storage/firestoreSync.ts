@@ -9,7 +9,11 @@ import {
 import { getFirebaseDb } from '../firebase/config';
 import type { SongData } from '../music/midiParser';
 import type { AccountProgressState, AuthUserSummary } from '../types/progress';
-import { sanitizeAccountProgress } from './progressMerge';
+import {
+  isValidCustomSongId,
+  sanitizeAccountProgress,
+  sanitizeCustomSong,
+} from './progressMerge';
 
 interface FirestoreUserDoc {
   schemaVersion: 1;
@@ -52,9 +56,9 @@ export async function loadCloudProgress(uid: string): Promise<AccountProgressSta
 
   const customSongs: SongData[] = [];
   songsSnap.forEach((songDoc) => {
-    const data = songDoc.data() as SongData;
-    if (data && typeof data.id === 'string' && Array.isArray(data.notes)) {
-      customSongs.push(data);
+    const sanitized = sanitizeCustomSong({ ...songDoc.data(), id: songDoc.id });
+    if (sanitized) {
+      customSongs.push(sanitized);
     }
   });
 
@@ -80,16 +84,16 @@ export async function saveCloudProgress(
   const payload: FirestoreUserDoc = {
     schemaVersion: 1,
     profile: {
-      displayName: user.displayName,
-      email: user.email,
-      photoURL: user.photoURL,
+      displayName: user.displayName.slice(0, 120),
+      email: user.email ? user.email.slice(0, 254) : null,
+      photoURL: user.photoURL ? user.photoURL.slice(0, 512) : null,
     },
     dailyProgress: progress.dailyProgress,
     songScores: progress.songScores,
     sightReadingStats: progress.sightReadingStats,
     scalesChordsStats: progress.scalesChordsStats,
     practiceSessions: progress.practiceSessions,
-    deletedCustomSongIds: progress.deletedCustomSongIds,
+    deletedCustomSongIds: progress.deletedCustomSongIds.filter(isValidCustomSongId),
     updatedAt: progress.updatedAt || Date.now(),
   };
 
@@ -104,20 +108,30 @@ export async function syncCloudCustomSongs(
   const db = getFirebaseDb();
   if (!db) return;
 
+  const safeSongs = songs
+    .map((song) => sanitizeCustomSong(song))
+    .filter((song): song is SongData => song !== null);
+  const safeDeletedIds = deletedIds.filter(isValidCustomSongId);
+
   await Promise.all([
-    ...songs.map((song) => setDoc(doc(db, 'users', uid, 'customSongs', song.id), song)),
-    ...deletedIds.map((id) => deleteDoc(doc(db, 'users', uid, 'customSongs', id)).catch(() => undefined)),
+    ...safeSongs.map((song) => setDoc(doc(db, 'users', uid, 'customSongs', song.id), song)),
+    ...safeDeletedIds.map((id) =>
+      deleteDoc(doc(db, 'users', uid, 'customSongs', id)).catch(() => undefined)
+    ),
   ]);
 }
 
 export async function upsertCloudCustomSong(uid: string, song: SongData): Promise<void> {
   const db = getFirebaseDb();
   if (!db) return;
-  await setDoc(doc(db, 'users', uid, 'customSongs', song.id), song);
+  const safeSong = sanitizeCustomSong(song);
+  if (!safeSong) return;
+  await setDoc(doc(db, 'users', uid, 'customSongs', safeSong.id), safeSong);
 }
 
 export async function deleteCloudCustomSong(uid: string, songId: string): Promise<void> {
   const db = getFirebaseDb();
   if (!db) return;
+  if (!isValidCustomSongId(songId)) return;
   await deleteDoc(doc(db, 'users', uid, 'customSongs', songId));
 }

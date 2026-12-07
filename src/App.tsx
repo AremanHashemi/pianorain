@@ -10,7 +10,6 @@ import { FreePlayMode } from './modes/free-play/FreePlayMode';
 import { ProgressDashboardMode } from './modes/progress/ProgressDashboardMode';
 import { ScalesChordsMode } from './modes/scales-chords/ScalesChordsMode';
 import { SightReadingMode } from './modes/sight-reading/SightReadingMode';
-import { SpotifyMatchMode } from './modes/spotify-match/SpotifyMatchMode';
 import { AuthProvider } from './store/AuthContext';
 import { PianoProvider, usePiano } from './store/PianoContext';
 
@@ -27,7 +26,6 @@ const StudioWorkspace: React.FC = () => {
         {mode === 'scales-chords' && <ScalesChordsMode />}
         {mode === 'sight-reading' && <SightReadingMode />}
         {mode === 'free-play' && <FreePlayMode />}
-        {mode === 'spotify-match' && <SpotifyMatchMode />}
         {mode === 'progress' && <ProgressDashboardMode />}
       </main>
       <PianoKeyboard />

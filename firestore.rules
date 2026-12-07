@@ -2,13 +2,77 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Each user can only read and write their own progress document
-    // and their own imported custom MIDI songs subcollection.
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function isValidUserDoc(data) {
+      return data.keys().hasOnly([
+          'schemaVersion',
+          'profile',
+          'dailyProgress',
+          'songScores',
+          'sightReadingStats',
+          'scalesChordsStats',
+          'practiceSessions',
+          'deletedCustomSongIds',
+          'updatedAt'
+        ])
+        && data.schemaVersion == 1
+        && data.updatedAt is number && data.updatedAt >= 0
+        && data.profile is map
+        && data.profile.keys().hasOnly(['displayName', 'email', 'photoURL'])
+        && data.profile.displayName is string && data.profile.displayName.size() <= 120
+        && (data.profile.email == null || (data.profile.email is string && data.profile.email.size() <= 254))
+        && (data.profile.photoURL == null || (data.profile.photoURL is string && data.profile.photoURL.size() <= 512))
+        && data.dailyProgress is map
+        && data.songScores is map && data.songScores.size() <= 500
+        && data.sightReadingStats is map && data.sightReadingStats.size() <= 128
+        && data.scalesChordsStats is map
+        && data.scalesChordsStats.keys().hasOnly(['scales', 'progressions'])
+        && data.practiceSessions is list && data.practiceSessions.size() <= 300
+        && data.deletedCustomSongIds is list && data.deletedCustomSongIds.size() <= 200;
+    }
+
+    function isValidCustomSong(songId, data) {
+      return songId.matches('^[a-zA-Z0-9_-]{1,64}$')
+        && data.keys().hasOnly([
+          'id',
+          'title',
+          'composer',
+          'difficulty',
+          'genre',
+          'bpm',
+          'timeSignature',
+          'duration',
+          'notes',
+          'description',
+          'isCustom'
+        ])
+        && data.id == songId
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 160
+        && data.composer is string && data.composer.size() <= 120
+        && data.difficulty in ['beginner', 'early', 'intermediate', 'advanced']
+        && data.bpm is number && data.bpm >= 20 && data.bpm <= 300
+        && data.duration is number && data.duration >= 0
+        && data.timeSignature is list && data.timeSignature.size() == 2
+        && data.notes is list && data.notes.size() <= 10000
+        && data.isCustom == true
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && (!('genre' in data) || data.genre in ['classic-rock', 'pop', 'classical', 'traditional', 'custom']);
+    }
+
+    // Each user can only read and write their own validated progress document
+    // and their own validated custom MIDI songs subcollection.
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidUserDoc(request.resource.data);
+      allow delete: if isOwner(userId);
 
       match /customSongs/{songId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidCustomSong(songId, request.resource.data);
+        allow delete: if isOwner(userId) && songId.matches('^[a-zA-Z0-9_-]{1,64}$');
       }
     }
   }

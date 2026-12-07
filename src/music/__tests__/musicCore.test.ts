@@ -9,7 +9,12 @@ import {
 } from '../notes';
 import { buildChord, detectChord } from '../chords';
 import { buildScaleSequence, getScaleFingering } from '../scales';
-import { exportNotesToMidiArray, inspectMidiBuffer, parseMidiToSong } from '../midiParser';
+import {
+  exportNotesToMidiArray,
+  inspectMidiBuffer,
+  MAX_MIDI_FILE_BYTES,
+  parseMidiToSong,
+} from '../midiParser';
 import { BUILTIN_SONGS } from '../songLibrary';
 
 describe('music/notes', () => {
@@ -118,6 +123,10 @@ describe('music/midiParser & songLibrary', () => {
     expect(parsed.notes.length).toBe(3);
     expect(parsed.notes.some((n) => n.midi === 60 && n.hand === 'right')).toBe(true);
     expect(parsed.notes.some((n) => n.midi === 48 && n.hand === 'left')).toBe(true);
+
+    const oversized = new ArrayBuffer(MAX_MIDI_FILE_BYTES + 1);
+    expect(() => inspectMidiBuffer(oversized, 'huge.mid')).toThrow(/size limit/i);
+    expect(() => parseMidiToSong(oversized)).toThrow(/size limit/i);
   });
 
   it('provides valid full-length built-in songs with clean timing, range, and both-hand parts', () => {

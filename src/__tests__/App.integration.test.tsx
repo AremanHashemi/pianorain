@@ -101,15 +101,34 @@ describe('PianoRain App Integration', () => {
     fireEvent.keyUp(window, { key: 'e' });
     fireEvent.keyUp(window, { key: 't' });
 
-    // 5. Spotify Piano Match tab & direct Play Now launch
-    fireEvent.click(screen.getByRole('button', { name: /Spotify/i }));
-    expect(screen.getByText('Spotify Piano Match')).toBeTruthy();
-    expect(screen.getAllByText(/Piano Man/i).length).toBeGreaterThan(0);
-
-    // 6. Mic Calibration Modal
+    // 5. Mic Calibration Modal
     fireEvent.click(screen.getByRole('button', { name: /Tune/i }));
     expect(screen.getByText('Digital Piano Microphone Setup & Calibration')).toBeTruthy();
     expect(screen.getByText(/Echo-Guard/i)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  });
+
+  it('keeps Web MIDI opt-in via Settings and does not request MIDI access on page load', () => {
+    const requestMIDIAccess = vi.fn().mockResolvedValue({
+      inputs: new Map(),
+      onstatechange: null,
+    });
+    Object.defineProperty(navigator, 'requestMIDIAccess', {
+      value: requestMIDIAccess,
+      configurable: true,
+    });
+
+    render(<App />);
+    expect(requestMIDIAccess).not.toHaveBeenCalled();
+
+    // Open Keyboard & Studio Settings popover
+    fireEvent.click(screen.getByTitle('Keyboard & Studio Settings'));
+    const midiToggle = screen.getByLabelText(/USB MIDI Keyboard/i) as HTMLInputElement;
+    expect(midiToggle.checked).toBe(false);
+
+    // Opt in -> requests read-only MIDI access (sysex: false)
+    fireEvent.click(midiToggle);
+    expect(requestMIDIAccess).toHaveBeenCalledTimes(1);
+    expect(requestMIDIAccess).toHaveBeenCalledWith({ sysex: false });
   });
 });

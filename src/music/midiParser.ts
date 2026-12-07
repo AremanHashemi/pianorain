@@ -1,5 +1,8 @@
 import { Midi } from '@tonejs/midi';
 
+export const MAX_MIDI_FILE_BYTES = 512 * 1024; // 512 KB
+export const MAX_MIDI_NOTES = 10000;
+
 export type SongDifficulty = 'beginner' | 'early' | 'intermediate' | 'advanced';
 export type SongGenre = 'classic-rock' | 'pop' | 'classical' | 'traditional' | 'custom';
 
@@ -52,6 +55,9 @@ export interface ParseMidiOptions {
 }
 
 export function inspectMidiBuffer(buffer: ArrayBuffer, fallbackName = 'Imported Song'): MidiInspection {
+  if (buffer.byteLength > MAX_MIDI_FILE_BYTES) {
+    throw new Error('MIDI file exceeds the 512 KB size limit.');
+  }
   const midi = new Midi(buffer);
   const bpm = Math.round(midi.header.tempos[0]?.bpm ?? 110);
   const ts = midi.header.timeSignatures[0]?.timeSignature ?? [4, 4];
@@ -97,6 +103,9 @@ export function parseMidiToSong(
   buffer: ArrayBuffer,
   options: ParseMidiOptions = {}
 ): SongData {
+  if (buffer.byteLength > MAX_MIDI_FILE_BYTES) {
+    throw new Error('MIDI file exceeds the 512 KB size limit.');
+  }
   const midi = new Midi(buffer);
   const splitPoint = options.splitPoint ?? 60;
   const bpm = Math.round(midi.header.tempos[0]?.bpm ?? 110);
@@ -126,6 +135,7 @@ export function parseMidiToSong(
     if (override === 'ignore') continue;
 
     for (const n of track.notes) {
+      if (notes.length >= MAX_MIDI_NOTES) break;
       if (n.midi < 21 || n.midi > 108) continue;
       let hand: 'left' | 'right';
       if (override === 'left' || override === 'right') {
