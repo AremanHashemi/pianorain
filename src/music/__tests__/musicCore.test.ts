@@ -127,6 +127,7 @@ describe('music/midiParser & songLibrary', () => {
     expect(videoGameSongs.length).toBeGreaterThanOrEqual(8);
     expect(popSongs.length).toBeGreaterThanOrEqual(9);
     expect(BUILTIN_SONGS.some((s) => s.id === 'classic-piano-man')).toBe(true);
+    expect(BUILTIN_SONGS.some((s) => s.id === 'pop-love-song')).toBe(true);
     expect(BUILTIN_SONGS.some((s) => s.id === 'rodrigo-honeybee')).toBe(true);
     expect(BUILTIN_SONGS.some((s) => s.id === 'pop-sign-of-the-times')).toBe(true);
     expect(BUILTIN_SONGS.some((s) => s.id === 'cinematic-interstellar')).toBe(true);

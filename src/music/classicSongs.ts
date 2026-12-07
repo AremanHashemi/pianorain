@@ -1306,7 +1306,672 @@ export const CLASSIC_PIANO_SONGS: SongData[] = [
     })()
   ),
 
-  // 15. J.S. BACH — PRELUDE IN C MAJOR (BWV 846, Complete 35 Bars!)
+  // 15. SARA BAREILLES — LOVE SONG (Full Syncopated Pop Piano)
+  buildCompactSong(
+    {
+      id: 'pop-love-song',
+      title: 'Love Song (Full Pop Piano)',
+      composer: 'Sara Bareilles (Arr. PianoRain)',
+      difficulty: 'intermediate',
+      genre: 'pop',
+      bpm: 123,
+      timeSignature: [4, 4],
+      description:
+        'Full transcription of Sara Bareilles’s iconic G-minor/F-major piano groove featuring the syncopated staccato riff, ascending bassline, Verses, Pre-Chorus, Chorus, Bridge, and Finale.',
+    },
+    (() => {
+      // Signature syncopated staccato piano riff bar (e.g. Gm -> F/A, Bb -> C, Dm -> C/E, F -> D/F#)
+      const grooveBar = (
+        rhMain: string[],
+        rhPass: string[],
+        lhMain: string[],
+        lhPass: string[],
+        vel = 0.82,
+        lhVel = 0.7
+      ) => ({
+        beats: 4,
+        build: (b: number): CompactNote[] => [
+          // Punchy syncopated RH chord stabs
+          ...chordAt(rhMain, b + 0.0, 0.42, 'right', vel),
+          ...chordAt(rhMain, b + 0.5, 0.42, 'right', vel - 0.1),
+          ...chordAt(rhMain, b + 1.0, 0.42, 'right', vel - 0.04),
+          ...chordAt(rhMain, b + 1.5, 0.88, 'right', vel + 0.02),
+          ...chordAt(rhMain, b + 2.5, 0.42, 'right', vel - 0.02),
+          ...chordAt(rhMain, b + 3.0, 0.42, 'right', vel - 0.08),
+          ...chordAt(rhPass, b + 3.5, 0.46, 'right', vel),
+          // Driving ascending LH bass groove
+          ...chordAt(lhMain, b + 0.0, 1.35, 'left', lhVel),
+          ...chordAt(lhMain, b + 1.5, 0.9, 'left', lhVel - 0.04),
+          ...chordAt(lhMain, b + 2.5, 0.9, 'left', lhVel - 0.06),
+          ...chordAt(lhPass, b + 3.5, 0.46, 'left', lhVel),
+        ],
+      });
+
+      // Left-hand walking bass groove for vocal verses (keeps melody crisp in Falling Notes)
+      const verseLh = (
+        b: number,
+        lhMain: string[],
+        lhPass: string[],
+        lhVel = 0.66
+      ): CompactNote[] => [
+        ...chordAt(lhMain, b + 0.0, 1.35, 'left', lhVel),
+        ...chordAt(lhMain, b + 1.5, 0.9, 'left', lhVel - 0.05),
+        ...chordAt(lhMain, b + 2.5, 0.9, 'left', lhVel - 0.06),
+        ...chordAt(lhPass, b + 3.5, 0.46, 'left', lhVel),
+      ];
+
+      // Driving pop-rock 4-beat LH accompaniment for Pre-Chorus / Chorus / Bridge
+      const driveLh = (b: number, root: string, fifth: string, lhVel = 0.7): CompactNote[] => [
+        ...chordAt([root, fifth], b + 0.0, 0.92, 'left', lhVel),
+        ...chordAt([root, fifth], b + 1.0, 0.92, 'left', lhVel - 0.06),
+        ...chordAt([root, fifth], b + 2.0, 0.92, 'left', lhVel - 0.02),
+        ...chordAt([root, fifth], b + 3.0, 0.92, 'left', lhVel - 0.06),
+      ];
+
+      // Iconic 4-bar piano riff: Gm -> F/A | Bb -> C | Dm -> C/E | F -> D/F#
+      const introHook4 = (vel = 0.82) => [
+        grooveBar(['G4', 'Bb4', 'D5'], ['F4', 'A4', 'C5'], ['G2', 'G3'], ['A2', 'A3'], vel, 0.7),
+        grooveBar(['F4', 'Bb4', 'D5'], ['G4', 'C5', 'E5'], ['Bb2', 'F3'], ['C3', 'G3'], vel, 0.7),
+        grooveBar(['A4', 'D5', 'F5'], ['G4', 'C5', 'E5'], ['D3', 'A3'], ['E3', 'G3'], vel, 0.7),
+        grooveBar(['F4', 'A4', 'C5'], ['F#4', 'A4', 'D5'], ['F2', 'F3'], ['F#2', 'F#3'], vel, 0.7),
+      ];
+
+      // Verse (8 bars): "Head under water, and they tell me to breathe easy for a while..."
+      const verse8 = (vel = 0.8) => [
+        // Bar 1 (Gm -> F/A)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['D5', 0.5, 5], ['D5', 0.5, 5], ['C5', 0.5, 4], ['Bb4', 1.0, 3],
+                ['G4', 0.5, 1], ['Bb4', 0.5, 2], ['C5', 0.5, 3],
+              ],
+              'right',
+              b,
+              vel
+            ),
+            ...verseLh(b, ['G2', 'D3'], ['A2', 'F3'], 0.66),
+          ],
+        },
+        // Bar 2 (Bb -> C)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['D5', 0.5, 4], ['D5', 0.5, 4], ['C5', 0.5, 3], ['Bb4', 0.5, 2],
+                ['F4', 0.5, 1], ['G4', 0.5, 2], ['Bb4', 0.5, 3], ['A4', 0.5, 2],
+              ],
+              'right',
+              b,
+              vel
+            ),
+            ...verseLh(b, ['Bb2', 'F3'], ['C3', 'G3'], 0.66),
+          ],
+        },
+        // Bar 3 (Dm -> C/E)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['R', 0.5], ['A4', 0.5, 2], ['D5', 0.5, 4], ['D5', 0.5, 4],
+                ['C5', 0.5, 3], ['A4', 0.5, 2], ['F4', 0.5, 1], ['G4', 0.5, 2],
+              ],
+              'right',
+              b,
+              vel
+            ),
+            ...verseLh(b, ['D3', 'A3'], ['E3', 'G3'], 0.66),
+          ],
+        },
+        // Bar 4 (F -> D/F#)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['A4', 0.5, 3], ['C5', 0.5, 5], ['A4', 0.5, 3], ['G4', 0.5, 2],
+                ['F4', 1.5, 1], ['R', 0.5],
+              ],
+              'right',
+              b,
+              vel
+            ),
+            ...verseLh(b, ['F2', 'C3'], ['F#2', 'D3'], 0.66),
+          ],
+        },
+        // Bar 5 (Gm -> F/A): "Made room for me, it's too soon to see..."
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['D5', 0.5, 5], ['D5', 0.5, 5], ['C5', 0.5, 4], ['Bb4', 0.5, 3],
+                ['G4', 0.5, 1], ['Bb4', 0.5, 2], ['C5', 0.5, 3], ['D5', 0.5, 4],
+              ],
+              'right',
+              b,
+              vel + 0.02
+            ),
+            ...verseLh(b, ['G2', 'D3'], ['A2', 'F3'], 0.68),
+          ],
+        },
+        // Bar 6 (Bb -> C)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['D5', 0.5, 4], ['C5', 0.5, 3], ['Bb4', 0.5, 2], ['F4', 0.5, 1],
+                ['Bb4', 0.5, 2], ['C5', 0.5, 3], ['D5', 1.0, 4],
+              ],
+              'right',
+              b,
+              vel + 0.02
+            ),
+            ...verseLh(b, ['Bb2', 'F3'], ['C3', 'G3'], 0.68),
+          ],
+        },
+        // Bar 7 (Dm -> C/E): "If I'm happy in your hands..."
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['F5', 0.5, 5], ['E5', 0.5, 4], ['D5', 0.5, 3], ['C5', 0.5, 2],
+                ['A4', 0.5, 1], ['D5', 0.5, 4], ['C5', 0.5, 3], ['A4', 0.5, 1],
+              ],
+              'right',
+              b,
+              vel + 0.02
+            ),
+            ...verseLh(b, ['D3', 'A3'], ['E3', 'G3'], 0.68),
+          ],
+        },
+        // Bar 8 (F -> D/F#)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['C5', 0.5, 4], ['A4', 0.5, 2], ['G4', 0.5, 1], ['F4', 1.5, 1], ['R', 1.0],
+              ],
+              'right',
+              b,
+              vel + 0.02
+            ),
+            ...verseLh(b, ['F2', 'C3'], ['F#2', 'D3'], 0.68),
+          ],
+        },
+      ];
+
+      // Pre-Chorus (8 bars): "Blank stares at blank pages, no easy way to say this..."
+      // Progression: Gm -> F -> Bb -> C | Gm -> F -> Bb -> C (building!)
+      const preChorus8 = (vel = 0.82) => [
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['D5', 1.0, 5], ['C5', 0.5, 4], ['Bb4', 0.5, 3],
+                ['A4', 0.5, 2], ['G4', 0.5, 1], ['Bb4', 1.0, 3],
+              ],
+              'right',
+              b,
+              vel
+            ),
+            ...driveLh(b, 'G2', 'D3', 0.68),
+          ],
+        },
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['C5', 0.5, 4], ['A4', 0.5, 2], ['G4', 0.5, 1], ['A4', 0.5, 2],
+                ['F4', 1.5, 1], ['R', 0.5],
+              ],
+              'right',
+              b,
+              vel
+            ),
+            ...driveLh(b, 'F2', 'C3', 0.68),
+          ],
+        },
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['F4', 0.5, 1], ['G4', 0.5, 2], ['Bb4', 0.5, 3], ['C5', 0.5, 4],
+                ['D5', 0.5, 5], ['C5', 0.5, 4], ['Bb4', 1.0, 3],
+              ],
+              'right',
+              b,
+              vel
+            ),
+            ...driveLh(b, 'Bb2', 'F3', 0.68),
+          ],
+        },
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [['C5', 1.0, 4], ['G4', 0.5, 1], ['A4', 0.5, 2], ['C5', 1.0, 4], ['R', 1.0]],
+              'right',
+              b,
+              vel
+            ),
+            ...driveLh(b, 'C3', 'G3', 0.7),
+          ],
+        },
+        // Second half: "You mean well, but you make this hard on me..."
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['D5', 0.5, 5], ['D5', 0.5, 5], ['C5', 0.5, 4], ['Bb4', 0.5, 3],
+                ['A4', 0.5, 2], ['G4', 0.5, 1], ['Bb4', 1.0, 3],
+              ],
+              'right',
+              b,
+              vel + 0.02
+            ),
+            ...driveLh(b, 'G2', 'D3', 0.7),
+          ],
+        },
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['C5', 0.5, 4], ['A4', 0.5, 2], ['G4', 0.5, 1], ['A4', 0.5, 2],
+                ['F4', 1.5, 1], ['R', 0.5],
+              ],
+              'right',
+              b,
+              vel + 0.02
+            ),
+            ...driveLh(b, 'F2', 'C3', 0.7),
+          ],
+        },
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [['F4', 0.5, 1], ['G4', 0.5, 2], ['Bb4', 1.0, 3], ['C5', 1.0, 4], ['D5', 1.0, 5]],
+              'right',
+              b,
+              vel + 0.04
+            ),
+            ...driveLh(b, 'Bb2', 'F3', 0.72),
+          ],
+        },
+        // Bar 8 (C): Driving 8th-note crescendo build into the Chorus!
+        pulseBar(['G4', 'C5', 'E5'], ['C2', 'C3'], 4, 0.5, vel + 0.06, 0.76),
+      ];
+
+      // Chorus (12 bars): "I'm not gonna write you a love song..."
+      // Progression: Gm -> C -> F -> Bb | Gm -> C -> F -> Bb | Gm -> F -> Dm/Bb -> C
+      const chorus12 = (vel = 0.86) => [
+        // Bar 1 (Gm): "I'm not gonna write you a love..."
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['D5', 0.5, 5], ['D5', 0.5, 5], ['D5', 0.5, 5], ['C5', 0.5, 4],
+                ['Bb4', 0.5, 3], ['G4', 0.5, 1], ['Bb4', 0.5, 2], ['C5', 0.5, 3],
+              ],
+              'right',
+              b,
+              vel
+            ),
+            ...chordAt(['G4', 'Bb4'], b + 0.0, 1.0, 'right', vel - 0.14),
+            ...driveLh(b, 'G2', 'D3', 0.74),
+          ],
+        },
+        // Bar 2 (C): "...song, 'cause you asked for it..."
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['C5', 1.0, 4], ['G4', 0.5, 1], ['A4', 0.5, 2],
+                ['C5', 0.5, 4], ['D5', 0.5, 5], ['C5', 0.5, 4], ['G4', 0.5, 1],
+              ],
+              'right',
+              b,
+              vel
+            ),
+            ...chordAt(['E4', 'G4'], b + 0.0, 1.0, 'right', vel - 0.14),
+            ...driveLh(b, 'C3', 'G3', 0.74),
+          ],
+        },
+        // Bar 3 (F): "...'cause you need one, you see..."
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['A4', 0.5, 2], ['C5', 0.5, 4], ['C5', 0.5, 4], ['A4', 0.5, 2],
+                ['F4', 0.5, 1], ['A4', 0.5, 2], ['C5', 1.0, 4],
+              ],
+              'right',
+              b,
+              vel
+            ),
+            ...driveLh(b, 'F2', 'C3', 0.74),
+          ],
+        },
+        // Bar 4 (Bb)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [['D5', 1.0, 5], ['C5', 0.5, 4], ['Bb4', 1.5, 3], ['R', 1.0]],
+              'right',
+              b,
+              vel
+            ),
+            ...chordAt(['F4', 'Bb4'], b + 0.0, 1.5, 'right', vel - 0.14),
+            ...driveLh(b, 'Bb2', 'F3', 0.74),
+          ],
+        },
+        // Bar 5 (Gm): "I'm not gonna write you a love..."
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['D5', 0.5, 5], ['D5', 0.5, 5], ['D5', 0.5, 5], ['C5', 0.5, 4],
+                ['Bb4', 0.5, 3], ['G4', 0.5, 1], ['Bb4', 0.5, 2], ['C5', 0.5, 3],
+              ],
+              'right',
+              b,
+              vel + 0.02
+            ),
+            ...driveLh(b, 'G2', 'D3', 0.75),
+          ],
+        },
+        // Bar 6 (C): "...song, 'cause you tell me it's..."
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['C5', 1.0, 3], ['C5', 0.5, 3], ['D5', 0.5, 4],
+                ['E5', 0.5, 5], ['D5', 0.5, 4], ['C5', 0.5, 3], ['G4', 0.5, 1],
+              ],
+              'right',
+              b,
+              vel + 0.02
+            ),
+            ...driveLh(b, 'C3', 'G3', 0.75),
+          ],
+        },
+        // Bar 7 (F): "...make or breaking this..."
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['F5', 0.5, 5], ['E5', 0.5, 4], ['D5', 0.5, 3], ['C5', 0.5, 2],
+                ['A4', 0.5, 1], ['C5', 0.5, 3], ['D5', 0.5, 4], ['C5', 0.5, 3],
+              ],
+              'right',
+              b,
+              vel + 0.02
+            ),
+            ...driveLh(b, 'F2', 'C3', 0.75),
+          ],
+        },
+        // Bar 8 (Bb)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [['D5', 1.0, 4], ['C5', 0.5, 3], ['Bb4', 1.5, 2], ['R', 1.0]],
+              'right',
+              b,
+              vel + 0.02
+            ),
+            ...chordAt(['F4', 'Bb4'], b + 0.0, 1.5, 'right', vel - 0.14),
+            ...driveLh(b, 'Bb2', 'F3', 0.75),
+          ],
+        },
+        // Bar 9 (Gm): "If you're on your way, I'm not gonna..."
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['D5', 0.5, 5], ['D5', 0.5, 5], ['C5', 0.5, 4], ['Bb4', 0.5, 3],
+                ['G4', 0.5, 1], ['Bb4', 0.5, 2], ['D5', 1.0, 5],
+              ],
+              'right',
+              b,
+              vel + 0.02
+            ),
+            ...driveLh(b, 'G2', 'D3', 0.76),
+          ],
+        },
+        // Bar 10 (F): "...write you to stay..."
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['C5', 0.5, 4], ['C5', 0.5, 4], ['A4', 0.5, 2], ['F4', 0.5, 1],
+                ['A4', 0.5, 2], ['C5', 0.5, 4], ['C5', 1.0, 4],
+              ],
+              'right',
+              b,
+              vel + 0.02
+            ),
+            ...driveLh(b, 'F2', 'C3', 0.76),
+          ],
+        },
+        // Bar 11 (Dm -> Bb): "...If all you have is leaving, I'ma need a better..."
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['D5', 0.5, 4], ['F5', 0.5, 5], ['E5', 0.5, 4], ['D5', 0.5, 3],
+                ['D5', 0.5, 4], ['C5', 0.5, 3], ['Bb4', 0.5, 2], ['C5', 0.5, 3],
+              ],
+              'right',
+              b,
+              vel + 0.04
+            ),
+            ...chordAt(['D2', 'A2'], b + 0.0, 1.9, 'left', 0.76),
+            ...chordAt(['Bb2', 'F3'], b + 2.0, 1.9, 'left', 0.76),
+          ],
+        },
+        // Bar 12 (C): "...reason to write you a love song today!"
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['C5', 0.5, 3], ['D5', 0.5, 4], ['E5', 0.5, 5], ['D5', 0.5, 4],
+                ['C5', 1.5, 3], ['R', 0.5],
+              ],
+              'right',
+              b,
+              vel + 0.04
+            ),
+            ...chordAt(['C2', 'G2', 'C3'], b + 0.0, 2.0, 'left', 0.76),
+            ...chordAt(['C2', 'G2', 'C3'], b + 2.0, 1.5, 'left', 0.74),
+            ...chordAt(['F#2', 'F#3'], b + 3.5, 0.46, 'left', 0.72),
+          ],
+        },
+      ];
+
+      // Bridge (12 bars): "Promise me you'll leave the light on to help me see..."
+      // Progression: Dm -> Am -> Bb -> F/C | Dm -> Am -> Bb -> C | Dm -> A7 -> Bb -> C
+      const bridge12 = (vel = 0.84) => [
+        // Bar 1 (Dm)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['F5', 0.5, 5], ['E5', 0.5, 4], ['D5', 0.5, 3], ['A4', 0.5, 1],
+                ['D5', 0.5, 3], ['E5', 0.5, 4], ['F5', 1.0, 5],
+              ],
+              'right',
+              b,
+              vel
+            ),
+            ...driveLh(b, 'D2', 'A2', 0.72),
+          ],
+        },
+        // Bar 2 (Am)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['E5', 1.0, 5], ['C5', 0.5, 3], ['A4', 0.5, 1],
+                ['C5', 0.5, 3], ['D5', 0.5, 4], ['E5', 1.0, 5],
+              ],
+              'right',
+              b,
+              vel
+            ),
+            ...driveLh(b, 'A2', 'E3', 0.72),
+          ],
+        },
+        // Bar 3 (Bb)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['D5', 0.5, 4], ['C5', 0.5, 3], ['Bb4', 1.0, 2],
+                ['F4', 0.5, 1], ['Bb4', 0.5, 2], ['D5', 1.0, 4],
+              ],
+              'right',
+              b,
+              vel
+            ),
+            ...driveLh(b, 'Bb2', 'F3', 0.72),
+          ],
+        },
+        // Bar 4 (F -> C/E)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [['C5', 1.0, 3], ['A4', 0.5, 1], ['C5', 0.5, 3], ['C5', 1.5, 3], ['R', 0.5]],
+              'right',
+              b,
+              vel
+            ),
+            ...chordAt(['F2', 'C3'], b + 0.0, 1.9, 'left', 0.72),
+            ...chordAt(['E2', 'C3'], b + 2.0, 1.9, 'left', 0.72),
+          ],
+        },
+        // Bar 5 (Dm): "...with daylight, my guide, gone..."
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['F5', 0.5, 5], ['F5', 0.5, 5], ['E5', 0.5, 4], ['D5', 0.5, 3],
+                ['A4', 0.5, 1], ['D5', 0.5, 3], ['F5', 1.0, 5],
+              ],
+              'right',
+              b,
+              vel + 0.02
+            ),
+            ...driveLh(b, 'D2', 'A2', 0.74),
+          ],
+        },
+        // Bar 6 (Am)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['E5', 1.0, 5], ['D5', 0.5, 4], ['C5', 0.5, 3],
+                ['A4', 0.5, 1], ['C5', 0.5, 3], ['E5', 1.0, 5],
+              ],
+              'right',
+              b,
+              vel + 0.02
+            ),
+            ...driveLh(b, 'A2', 'E3', 0.74),
+          ],
+        },
+        // Bar 7 (Bb)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [
+                ['D5', 0.5, 4], ['D5', 0.5, 4], ['C5', 0.5, 3], ['Bb4', 0.5, 2],
+                ['Bb4', 0.5, 2], ['C5', 0.5, 3], ['D5', 1.0, 4],
+              ],
+              'right',
+              b,
+              vel + 0.03
+            ),
+            ...driveLh(b, 'Bb2', 'F3', 0.74),
+          ],
+        },
+        // Bar 8 (C)
+        {
+          beats: 4,
+          build: (b: number) => [
+            ...seq(
+              [['E5', 1.0, 5], ['D5', 0.5, 4], ['C5', 1.5, 3], ['G4', 1.0, 1]],
+              'right',
+              b,
+              vel + 0.04
+            ),
+            ...driveLh(b, 'C3', 'G3', 0.76),
+          ],
+        },
+        // Bar 9-12: Dramatic Dm -> A7 (C#!) -> Bb -> C crescendo turnaround!
+        pulseBar(['A4', 'D5', 'F5'], ['D2', 'A2'], 4, 1, vel + 0.04, 0.76),
+        pulseBar(['A4', 'C#5', 'E5'], ['A2', 'E3'], 4, 1, vel + 0.05, 0.76),
+        pulseBar(['Bb4', 'D5', 'F5'], ['Bb2', 'F3'], 4, 0.5, vel + 0.06, 0.78),
+        pulseBar(['G4', 'C5', 'E5'], ['C2', 'C3'], 4, 0.5, vel + 0.08, 0.8),
+      ];
+
+      return concatBars([
+        // Iconic Syncopated Intro Riff (4 bars)
+        ...introHook4(0.82),
+        // Verse 1 (8 bars)
+        ...verse8(0.8),
+        // Pre-Chorus 1 (8 bars)
+        ...preChorus8(0.82),
+        // Chorus 1 (12 bars)
+        ...chorus12(0.86),
+        // Post-Chorus Iconic Riff (4 bars)
+        ...introHook4(0.84),
+        // Verse 2 (8 bars)
+        ...verse8(0.82),
+        // Pre-Chorus 2 (8 bars)
+        ...preChorus8(0.84),
+        // Bridge (12 bars)
+        ...bridge12(0.84),
+        // Final Chorus (12 bars, full energy)
+        ...chorus12(0.88),
+        // Outro Signature Riff + Crisp Final Gm Resolution (5 bars)
+        ...introHook4(0.84),
+        holdBar(['G4', 'Bb4', 'D5', 'G5'], ['G2', 'D3', 'G3'], 4, 0.88, 0.78),
+      ]);
+    })()
+  ),
+
+  // 16. J.S. BACH — PRELUDE IN C MAJOR (BWV 846, Complete 35 Bars!)
   buildCompactSong(
     {
       id: 'classical-bach-prelude-c',
