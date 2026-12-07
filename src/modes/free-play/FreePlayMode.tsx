@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Circle,
   Disc3,
@@ -6,12 +6,20 @@ import {
   Hand,
   Music2,
   Play,
+  Sparkles,
   Square,
   Timer,
   Trash2,
 } from 'lucide-react';
 import { metronomeEngine, type TimeSignatureOption } from '../../audio/metronome';
+import { micInputEngine } from '../../audio/micInput';
 import { pianoSynth } from '../../audio/pianoSynth';
+import {
+  assignHandsToRecordedNotes,
+  cleanRecordedNotes,
+  quantizeRecordedNotes,
+  runPostTakeRefinerAsync,
+} from '../../audio/postTakeRefiner';
 import { detectChord } from '../../music/chords';
 import {
   exportNotesToMidiBlob,
@@ -31,6 +39,9 @@ export const FreePlayMode: React.FC = () => {
     setPitchContextHint,
     addCustomSong,
     openSongInTrainer,
+    micRunning,
+    micConfig,
+    gateMicForAudioPrompt,
   } = usePiano();
 
   // Metronome state
@@ -41,13 +52,23 @@ export const FreePlayMode: React.FC = () => {
   const [activeBeat, setActiveBeat] = useState(-1);
   const tapTimesRef = useRef<number[]>([]);
 
-  // Recorder state
+  // Recorder state (Dual-Pass: live real-time events + Pass-2 post-take studio audio refiner)
   const [isRecording, setIsRecording] = useState(false);
+  const [countInEnabled, setCountInEnabled] = useState(false);
+  const [countInRemaining, setCountInRemaining] = useState<number | null>(null);
   const [isPlayingBack, setIsPlayingBack] = useState(false);
-  const [recordedNotes, setRecordedNotes] = useState<RecordedNoteEvent[]>([]);
+  const [isRefiningTake, setIsRefiningTake] = useState(false);
+  const [rawRecordedNotes, setRawRecordedNotes] = useState<RecordedNoteEvent[]>([]);
+  const [refinedRecordedNotes, setRefinedRecordedNotes] = useState<RecordedNoteEvent[] | null>(null);
+  const [useRefinedTake, setUseRefinedTake] = useState(true);
+  const [quantizeStrength, setQuantizeStrength] = useState<0 | 0.5 | 1>(0);
+
   const recordStartRef = useRef<number>(0);
+  const liveCapturedRef = useRef<RecordedNoteEvent[]>([]);
   const openRecordedNotesRef = useRef<Map<number, { startTime: number; velocity: number }>>(new Map());
   const playbackTimersRef = useRef<number[]>([]);
+  const countInTimerRef = useRef<number | null>(null);
+  const startedMetroForCountInRef = useRef(false);
 
   // Set mic context to Polyphonic for Free Play chord detection
   useEffect(() => {
@@ -56,6 +77,7 @@ export const FreePlayMode: React.FC = () => {
     return () => {
       metronomeEngine.stop();
       playbackTimersRef.current.forEach((id) => window.clearTimeout(id));
+      if (countInTimerRef.current !== null) window.clearInterval(countInTimerRef.current);
     };
   }, [setKeyHints, setPitchContextHint]);
 
@@ -94,59 +116,166 @@ export const FreePlayMode: React.FC = () => {
     }
   };
 
-  // Session Recorder capture
+  const beatsCount = timeSig === '2/4' ? 2 : timeSig === '3/4' ? 3 : timeSig === '6/8' ? 6 : 4;
+
+  // Session Recorder capture (Pass 1 live events with back-dated acoustic onset timestamps)
   useEffect(() => {
     if (!isRecording) return;
     return subscribeNoteEvents((ev) => {
-      const elapsedSec = (performance.now() - recordStartRef.current) / 1000;
+      const eventTs = ev.type === 'noteon' ? (ev.onsetTimestamp ?? ev.timestamp) : ev.timestamp;
+      const elapsedSec = Math.max(0, (eventTs - recordStartRef.current) / 1000);
+
       if (ev.type === 'noteon') {
+        // If same key was still open (rapid re-strike), close previous note cleanly first
+        const prevOpen = openRecordedNotesRef.current.get(ev.midi);
+        if (prevOpen) {
+          const prevDur = Math.max(0.04, elapsedSec - prevOpen.startTime - 0.005);
+          const closed: RecordedNoteEvent = {
+            midi: ev.midi,
+            startTime: prevOpen.startTime,
+            duration: prevDur,
+            velocity: prevOpen.velocity,
+          };
+          liveCapturedRef.current.push(closed);
+          setRawRecordedNotes((prev) => [...prev, closed]);
+        }
         openRecordedNotesRef.current.set(ev.midi, {
-          startTime: Math.max(0, elapsedSec),
+          startTime: elapsedSec,
           velocity: ev.velocity,
         });
       } else if (ev.type === 'noteoff') {
         const started = openRecordedNotesRef.current.get(ev.midi);
         if (started) {
           openRecordedNotesRef.current.delete(ev.midi);
-          const duration = Math.max(0.1, elapsedSec - started.startTime);
-          setRecordedNotes((prev) => [
-            ...prev,
-            {
-              midi: ev.midi,
-              startTime: started.startTime,
-              duration,
-              velocity: started.velocity,
-            },
-          ]);
+          const duration = Math.max(0.055, elapsedSec - started.startTime);
+          const completed: RecordedNoteEvent = {
+            midi: ev.midi,
+            startTime: started.startTime,
+            duration,
+            velocity: started.velocity,
+          };
+          liveCapturedRef.current.push(completed);
+          setRawRecordedNotes((prev) => [...prev, completed]);
         }
       }
     });
   }, [isRecording, subscribeNoteEvents]);
 
+  const beginLiveRecordingNow = useCallback(() => {
+    setRawRecordedNotes([]);
+    setRefinedRecordedNotes(null);
+    setUseRefinedTake(true);
+    liveCapturedRef.current = [];
+    openRecordedNotesRef.current.clear();
+    recordStartRef.current = performance.now();
+    if (micRunning) {
+      micInputEngine.startTakeCapture();
+    }
+    setIsRecording(true);
+  }, [micRunning]);
+
   const toggleRecording = () => {
+    // Cancel active count-in if user presses Stop during count-in
+    if (countInRemaining !== null) {
+      if (countInTimerRef.current !== null) {
+        window.clearInterval(countInTimerRef.current);
+        countInTimerRef.current = null;
+      }
+      setCountInRemaining(null);
+      if (startedMetroForCountInRef.current) {
+        metronomeEngine.stop();
+        setMetroRunning(false);
+        setActiveBeat(-1);
+        startedMetroForCountInRef.current = false;
+      }
+      return;
+    }
+
     if (isRecording) {
       // Flush any still-held notes
-      const elapsedSec = (performance.now() - recordStartRef.current) / 1000;
+      const elapsedSec = Math.max(0, (performance.now() - recordStartRef.current) / 1000);
       const flushed: RecordedNoteEvent[] = [];
       for (const [midi, info] of openRecordedNotesRef.current) {
         flushed.push({
           midi,
           startTime: info.startTime,
-          duration: Math.max(0.12, elapsedSec - info.startTime),
+          duration: Math.max(0.08, elapsedSec - info.startTime),
           velocity: info.velocity,
         });
       }
       openRecordedNotesRef.current.clear();
-      if (flushed.length > 0) {
-        setRecordedNotes((prev) => [...prev, ...flushed]);
-      }
+
+      const allLive = cleanRecordedNotes([...liveCapturedRef.current, ...flushed]);
+      liveCapturedRef.current = allLive;
+      setRawRecordedNotes(allLive);
       setIsRecording(false);
+
+      if (startedMetroForCountInRef.current) {
+        metronomeEngine.stop();
+        setMetroRunning(false);
+        setActiveBeat(-1);
+        startedMetroForCountInRef.current = false;
+      }
+
+      // Pass 2: High-precision background Web Worker Studio Refinement on captured PCM audio
+      const capturedAudio = micInputEngine.stopTakeCapture();
+      if (capturedAudio && capturedAudio.pcm.length >= 4096) {
+        setIsRefiningTake(true);
+        void runPostTakeRefinerAsync(capturedAudio.pcm, capturedAudio.sampleRate, allLive, {
+          a4Hz: micConfig.a4Hz,
+          sensitivity: micConfig.sensitivity,
+          noiseGateDb: micConfig.noiseGateDb,
+        })
+          .then((res) => {
+            if (res.refinedFromAudio && res.notes.length > 0) {
+              setRefinedRecordedNotes(res.notes);
+              setUseRefinedTake(true);
+            }
+          })
+          .finally(() => {
+            setIsRefiningTake(false);
+          });
+      }
+    } else if (countInEnabled) {
+      if (!metroRunning) {
+        metronomeEngine.start();
+        setMetroRunning(true);
+        startedMetroForCountInRef.current = true;
+      } else {
+        startedMetroForCountInRef.current = false;
+      }
+      const secPerBeat = 60 / Math.max(30, bpm);
+      let beatsLeft = beatsCount;
+      setCountInRemaining(beatsLeft);
+      countInTimerRef.current = window.setInterval(() => {
+        beatsLeft -= 1;
+        if (beatsLeft <= 0) {
+          if (countInTimerRef.current !== null) {
+            window.clearInterval(countInTimerRef.current);
+            countInTimerRef.current = null;
+          }
+          setCountInRemaining(null);
+          beginLiveRecordingNow();
+        } else {
+          setCountInRemaining(beatsLeft);
+        }
+      }, secPerBeat * 1000);
     } else {
-      setRecordedNotes([]);
-      openRecordedNotesRef.current.clear();
-      recordStartRef.current = performance.now();
-      setIsRecording(true);
+      beginLiveRecordingNow();
     }
+  };
+
+  const baseSelectedNotes =
+    useRefinedTake && refinedRecordedNotes !== null ? refinedRecordedNotes : rawRecordedNotes;
+
+  const recordedNotes = useMemo(
+    () => quantizeRecordedNotes(baseSelectedNotes, bpm, quantizeStrength, 4),
+    [baseSelectedNotes, bpm, quantizeStrength]
+  );
+
+  const clearTake = () => {
+    setRawRecordedNotes([]);
+    setRefinedRecordedNotes(null);
   };
 
   const playBackRecording = () => {
@@ -165,6 +294,11 @@ export const FreePlayMode: React.FC = () => {
       (max, n) => Math.max(max, n.startTime - offset + n.duration),
       0
     );
+
+    // Suppress microphone intake during playback so speaker output never self-triggers fake notes
+    if (micRunning) {
+      gateMicForAudioPrompt((totalDur + 0.4) * 1000);
+    }
 
     setIsPlayingBack(true);
     const timers: number[] = [];
@@ -202,13 +336,15 @@ export const FreePlayMode: React.FC = () => {
     if (recordedNotes.length === 0) return;
     const sorted = [...recordedNotes].sort((a, b) => a.startTime - b.startTime);
     const offset = sorted[0]?.startTime ?? 0;
-    const notes = sorted.map((n, idx) => ({
+    const normalized = sorted.map((n) => ({ ...n, startTime: Math.max(0, n.startTime - offset) }));
+    const handSeparated = assignHandsToRecordedNotes(normalized);
+    const notes = handSeparated.map((n, idx) => ({
       id: `rec-${idx}`,
       midi: n.midi,
-      startTime: Number(Math.max(0, n.startTime - offset).toFixed(3)),
+      startTime: Number(n.startTime.toFixed(3)),
       duration: Number(n.duration.toFixed(3)),
       velocity: n.velocity,
-      hand: (n.midi >= 60 ? 'right' : 'left') as 'left' | 'right',
+      hand: n.hand,
     }));
     const duration = notes.reduce((m, n) => Math.max(m, n.startTime + n.duration), 0);
     const song: SongData = {
@@ -227,7 +363,6 @@ export const FreePlayMode: React.FC = () => {
   };
 
   const detectedChord = useMemo(() => detectChord(activeMidiList), [activeMidiList]);
-  const beatsCount = timeSig === '2/4' ? 2 : timeSig === '3/4' ? 3 : timeSig === '6/8' ? 6 : 4;
   const recordingDuration = useMemo(() => {
     if (recordedNotes.length === 0) return 0;
     const first = Math.min(...recordedNotes.map((n) => n.startTime));
@@ -314,37 +449,78 @@ export const FreePlayMode: React.FC = () => {
           <div className="mt-5 rounded-xl border border-slate-800 bg-[#0b0e14] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                  Take Recorder & MIDI Export
-                </h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                    Take Recorder & MIDI Export
+                  </h3>
+                  {isRefiningTake && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                      <Sparkles className="h-2.5 w-2.5 animate-spin" />
+                      Refining audio…
+                    </span>
+                  )}
+                  {!isRefiningTake && refinedRecordedNotes && (
+                    <button
+                      type="button"
+                      onClick={() => setUseRefinedTake((v) => !v)}
+                      title="Toggle between Pass-2 Studio Refined audio transcription and raw live events"
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                        useRefinedTake
+                          ? 'bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/35'
+                          : 'bg-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <Sparkles className="h-2.5 w-2.5" />
+                      {useRefinedTake ? 'Studio Refined' : 'Live Raw'}
+                    </button>
+                  )}
+                </div>
                 <p className="text-[11px] text-slate-400">
-                  {isRecording
-                    ? `Recording live... ${recordedNotes.length} notes captured`
-                    : recordedNotes.length > 0
-                      ? `${recordedNotes.length} notes · ${recordingDuration.toFixed(1)}s take ready`
-                      : 'Record a musical phrase from your digital piano to play back or practice.'}
+                  {countInRemaining !== null
+                    ? `Count-in (${bpm} BPM): starting in ${countInRemaining}…`
+                    : isRecording
+                      ? `Recording live${micRunning ? ' (Dual-Pass Mic)' : ''}... ${rawRecordedNotes.length} notes captured`
+                      : recordedNotes.length > 0
+                        ? `${recordedNotes.length} notes · ${recordingDuration.toFixed(1)}s take ready`
+                        : 'Record a musical phrase from your digital or acoustic piano to play back or practice.'}
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
+                {!isRecording && countInRemaining === null && (
+                  <button
+                    type="button"
+                    onClick={() => setCountInEnabled((v) => !v)}
+                    aria-pressed={countInEnabled}
+                    title="1-bar metronome count-in before recording begins"
+                    className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors ${
+                      countInEnabled
+                        ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
+                        : 'border-slate-700 bg-slate-800/70 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    1-Bar Count
+                  </button>
+                )}
+
                 <button
                   onClick={toggleRecording}
                   className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    isRecording
+                    isRecording || countInRemaining !== null
                       ? 'bg-rose-500 text-white hover:bg-rose-400'
                       : 'bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/40 hover:bg-rose-500/25'
                   }`}
                 >
-                  {isRecording ? (
+                  {isRecording || countInRemaining !== null ? (
                     <Square className="h-3.5 w-3.5 fill-current" />
                   ) : (
                     <Circle className="h-3.5 w-3.5 fill-current" />
                   )}
-                  {isRecording ? 'Stop' : 'Record'}
+                  {countInRemaining !== null ? `Cancel (${countInRemaining})` : isRecording ? 'Stop' : 'Record'}
                 </button>
 
                 <button
-                  disabled={recordedNotes.length === 0 || isRecording}
+                  disabled={recordedNotes.length === 0 || isRecording || countInRemaining !== null}
                   onClick={playBackRecording}
                   className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
                 >
@@ -353,7 +529,7 @@ export const FreePlayMode: React.FC = () => {
                 </button>
 
                 <button
-                  disabled={recordedNotes.length === 0 || isRecording}
+                  disabled={recordedNotes.length === 0 || isRecording || countInRemaining !== null}
                   onClick={handleDownloadMidi}
                   className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-emerald-300 hover:bg-slate-700 disabled:opacity-40"
                 >
@@ -362,7 +538,7 @@ export const FreePlayMode: React.FC = () => {
                 </button>
 
                 <button
-                  disabled={recordedNotes.length === 0 || isRecording}
+                  disabled={recordedNotes.length === 0 || isRecording || countInRemaining !== null}
                   onClick={handlePracticeRecording}
                   className="flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/40 hover:bg-emerald-500/30 disabled:opacity-40"
                 >
@@ -370,9 +546,9 @@ export const FreePlayMode: React.FC = () => {
                   Practice
                 </button>
 
-                {recordedNotes.length > 0 && !isRecording && (
+                {recordedNotes.length > 0 && !isRecording && countInRemaining === null && (
                   <button
-                    onClick={() => setRecordedNotes([])}
+                    onClick={clearTake}
                     className="rounded-lg p-1.5 text-slate-500 hover:text-rose-300"
                     title="Clear take"
                   >
@@ -381,6 +557,35 @@ export const FreePlayMode: React.FC = () => {
                 )}
               </div>
             </div>
+
+            {/* Non-Destructive Quantize / Timing Feel Control when a take is recorded */}
+            {baseSelectedNotes.length > 0 && !isRecording && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5 text-[11px]">
+                <span className="text-slate-400">Timing Quantize ({bpm} BPM · 1/16 grid):</span>
+                <div className="flex items-center gap-1 rounded-lg bg-[#0b0e14] p-0.5">
+                  {(
+                    [
+                      { val: 0, label: 'Natural (0%)' },
+                      { val: 0.5, label: 'Tight (50%)' },
+                      { val: 1, label: 'Grid (100%)' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      onClick={() => setQuantizeStrength(opt.val)}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                        quantizeStrength === opt.val
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

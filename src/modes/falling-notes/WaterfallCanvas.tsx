@@ -57,6 +57,17 @@ export const WaterfallCanvas: React.FC<WaterfallCanvasProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
+  // Keep frequently changing visual props in refs so the 60fps canvas loop & size
+  // never tear down or wipe the canvas blank during playback or A-B looping.
+  const loopRangeRef = useRef(loopRange);
+  loopRangeRef.current = loopRange;
+  const handFilterRef = useRef(handFilter);
+  handFilterRef.current = handFilter;
+  const showNoteLabelsRef = useRef(showNoteLabels);
+  showNoteLabelsRef.current = showNoteLabels;
+  const showFingerNumbersRef = useRef(showFingerNumbers);
+  showFingerNumbersRef.current = showFingerNumbers;
+
   const keyMap = useMemo(() => {
     const layout = getKeyLayout(minMidi, maxMidi);
     const map = new Map<number, (typeof layout)[number]>();
@@ -72,8 +83,12 @@ export const WaterfallCanvas: React.FC<WaterfallCanvasProps> = ({
     const resize = () => {
       const rect = container.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      const nextW = Math.max(1, Math.floor(rect.width * dpr));
+      const nextH = Math.max(1, Math.floor(rect.height * dpr));
+      if (canvas.width !== nextW || canvas.height !== nextH) {
+        canvas.width = nextW;
+        canvas.height = nextH;
+      }
       canvas.style.width = `${rect.width}px`;
       canvas.style.height = `${rect.height}px`;
     };
@@ -145,22 +160,48 @@ export const WaterfallCanvas: React.FC<WaterfallCanvasProps> = ({
         ctx.stroke();
       }
 
-      // Optional A-B loop region shading
-      if (loopRange) {
-        const [a, b] = loopRange;
-        const yA = hitLineY - (a - curTime) * pxPerSec;
-        const yB = hitLineY - (b - curTime) * pxPerSec;
-        const top = Math.max(0, Math.min(yA, yB));
-        const bottom = Math.min(hitLineY, Math.max(yA, yB));
-        if (bottom > top) {
-          ctx.fillStyle = 'rgba(245, 158, 11, 0.05)';
-          ctx.fillRect(0, top, width, bottom - top);
+      // Optional A-B loop boundary markers (clean dashed lines + edge badges, no yellow background wash)
+      const activeLoop = loopRangeRef.current;
+      if (activeLoop) {
+        const [a, b] = activeLoop;
+        const markers: Array<{ time: number; label: string }> = [
+          { time: a, label: 'A' },
+          { time: b, label: 'B' },
+        ];
+        for (const m of markers) {
+          const y = hitLineY - (m.time - curTime) * pxPerSec;
+          if (y < 0 || y > hitLineY) continue;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+          ctx.lineWidth = 1.5;
+          if (typeof ctx.setLineDash === 'function') {
+            ctx.setLineDash([6, 4]);
+          }
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(width, y);
+          ctx.stroke();
+          if (typeof ctx.setLineDash === 'function') {
+            ctx.setLineDash([]);
+          }
+          drawRoundedRect(ctx, 6, Math.max(2, y - 16), 18, 14, 4);
+          ctx.fillStyle = 'rgba(245, 158, 11, 0.9)';
+          ctx.fill();
+          ctx.fillStyle = '#080a0f';
+          ctx.font = 'bold 9px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(m.label, 15, Math.max(9, y - 9));
+          ctx.restore();
         }
       }
 
       // Draw Falling Notes
       const waitingIds = waitingNoteIdsRef.current;
       const hitIds = hitNoteIdsRef.current;
+      const curHandFilter = handFilterRef.current;
+      const curShowNoteLabels = showNoteLabelsRef.current;
+      const curShowFingerNumbers = showFingerNumbersRef.current;
       const pulse = 0.5 + 0.5 * Math.sin(nowMs / 150);
 
       for (const note of song.notes) {
@@ -179,7 +220,7 @@ export const WaterfallCanvas: React.FC<WaterfallCanvasProps> = ({
         const x = geom.x * width + padX;
         const w = Math.max(4, geom.width * width - padX * 2);
 
-        const isPracticed = handFilter === 'both' || handFilter === note.hand;
+        const isPracticed = curHandFilter === 'both' || curHandFilter === note.hand;
         const isWaiting = waitingIds.has(note.id);
         const isHit = hitIds.has(note.id);
         const isActiveNow = curTime >= note.startTime - 0.04 && curTime <= noteEnd;
@@ -225,7 +266,7 @@ export const WaterfallCanvas: React.FC<WaterfallCanvasProps> = ({
           ctx.fillStyle = '#06110e';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'bottom';
-          if (showFingerNumbers && note.finger) {
+          if (curShowFingerNumbers && note.finger) {
             ctx.font = 'bold 10px Inter, system-ui, sans-serif';
             const badgeY = Math.min(yBottom - 4, hitLineY - 4);
             if (badgeY > yTop + 12) {
@@ -236,7 +277,7 @@ export const WaterfallCanvas: React.FC<WaterfallCanvasProps> = ({
               ctx.fillStyle = '#ffffff';
               ctx.fillText(String(note.finger), x + w / 2, badgeY);
             }
-          } else if (showNoteLabels) {
+          } else if (curShowNoteLabels) {
             ctx.font = '600 9px "JetBrains Mono", monospace';
             const labelY = Math.min(yBottom - 4, hitLineY - 4);
             if (labelY > yTop + 10) {
@@ -287,13 +328,9 @@ export const WaterfallCanvas: React.FC<WaterfallCanvasProps> = ({
     song,
     currentTimeRef,
     keyMap,
-    handFilter,
-    showNoteLabels,
-    showFingerNumbers,
     waitingNoteIdsRef,
     hitNoteIdsRef,
     activeNotesRef,
-    loopRange,
     lookaheadSec,
   ]);
 

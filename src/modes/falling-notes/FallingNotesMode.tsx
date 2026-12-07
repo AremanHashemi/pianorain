@@ -15,6 +15,7 @@ import {
   RotateCcw,
   RotateCw,
   Shrink,
+  SlidersHorizontal,
   Trash2,
   TrendingUp,
   Trophy,
@@ -90,6 +91,7 @@ export const FallingNotesMode: React.FC = () => {
   );
 
   const [libraryOpen, setLibraryOpen] = useState(() => !isMobile);
+  const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
   const [difficultyFilter, setDifficultyFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [practiceStyle, setPracticeStyle] = useState<PracticeStyle>('wait');
@@ -193,8 +195,10 @@ export const FallingNotesMode: React.FC = () => {
   practiceStyleRef.current = practiceStyle;
   handFilterRef.current = handFilter;
 
-  const loopRange: [number, number] | null =
-    loopA !== null && loopB !== null && loopB > loopA + 0.5 ? [loopA, loopB] : null;
+  const loopRange = useMemo<[number, number] | null>(
+    () => (loopA !== null && loopB !== null && loopB > loopA + 0.5 ? [loopA, loopB] : null),
+    [loopA, loopB]
+  );
   loopRangeRef.current = loopRange;
 
   // Tracking played/waiting notes & deliberate practice telemetry
@@ -632,6 +636,9 @@ export const FallingNotesMode: React.FC = () => {
 
             curTime = loop[0];
             clearWaitingState();
+            if (style === 'listen' || activeHand !== 'both') {
+              pianoSynth.stopAll();
+            }
             for (const n of song.notes) {
               if (n.startTime >= loop[0] - 0.05) {
                 hitNoteIdsRef.current.delete(n.id);
@@ -819,6 +826,7 @@ export const FallingNotesMode: React.FC = () => {
       : '';
 
   const isMobileRotated = isCompactLandscape || rotatedStage;
+  const isMobilePortrait = isMobile && !isMobileRotated;
   const effectiveZen = zenMode || isMobileRotated;
   const isFullMobileZen = isMobileRotated && zenMode;
 
@@ -826,8 +834,57 @@ export const FallingNotesMode: React.FC = () => {
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Main Full-Width Trainer Stage (matches PianoKeyboard 100% horizontally!) */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* Practice Transport Bar (completely hidden in Mobile Rotated Zen for 100% stage space) */}
-        {!isFullMobileZen && (
+        {/* Mobile Portrait Compact Liquid Glass HUD (replaces horizontal-scroll toolbar + stacked scrubber) */}
+        {isMobilePortrait && !isFullMobileZen && (
+          <div
+            data-testid="mobile-portrait-hud"
+            className="flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0c0f17]/95 px-2.5 py-1.5 backdrop-blur-md"
+          >
+            <button
+              type="button"
+              onClick={togglePlay}
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+              className="flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full bg-emerald-400 px-3 text-xs font-bold text-slate-950 shadow-sm shadow-emerald-400/25"
+            >
+              {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setLibraryOpen(true)}
+              className="flex min-h-10 min-w-0 flex-1 flex-col justify-center rounded-2xl border border-white/[0.09] bg-white/[0.04] px-3 py-1 text-left"
+              title="Open Song Library"
+            >
+              <span className="truncate text-xs font-semibold text-white">{song.title}</span>
+              <span className="truncate text-[10px] text-slate-400">
+                {practiceStyle === 'wait' ? 'Wait Mode' : practiceStyle === 'flow' ? 'Flow' : 'Listen'} · {Math.round(tempoScale * 100)}% · Tap for songs
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleRotatedStage}
+              aria-label="Rotate"
+              className="flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full border border-sky-400/35 bg-sky-400/12 text-sky-200"
+              title="Rotate into landscape play stage"
+            >
+              <RotateCw className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileControlsOpen(true)}
+              aria-label="Practice Controls"
+              className="flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.05] text-slate-200"
+              title="Practice Controls (Mode, Tempo, Hands, Loop)"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Desktop & Mobile-Landscape Practice Transport Bar (completely hidden in Mobile Rotated Zen) */}
+        {!isMobilePortrait && !isFullMobileZen && (
           <div
             data-testid="falling-notes-transport"
             className={`no-scrollbar flex flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-white/[0.08] bg-[#0c0f17]/95 backdrop-blur-md transition-all md:flex-wrap ${effectiveZen ? 'px-2.5 py-1 opacity-75 hover:opacity-100' : 'px-3 py-1.5 sm:px-3.5 sm:py-2'
@@ -1069,8 +1126,8 @@ export const FallingNotesMode: React.FC = () => {
         </div>
         )}
 
-        {/* Timeline Scrubber (hidden in Zen / Compact Landscape / Rotated Stage for maximum vertical stage) */}
-        {!effectiveZen && (
+        {/* Timeline Scrubber (hidden in Zen / Mobile Portrait / Compact Landscape / Rotated Stage) */}
+        {!effectiveZen && !isMobilePortrait && (
           <div className="flex items-center gap-3 border-b border-white/[0.06] bg-[#090c13] px-4 py-1.5 text-[11px]">
             <span className="w-9 font-mono text-slate-400">{formatTime(displayTime)}</span>
             <div className="relative flex flex-1 items-center">
@@ -1083,6 +1140,15 @@ export const FallingNotesMode: React.FC = () => {
                 onChange={(e) => handleSeek(parseFloat(e.target.value))}
                 className="w-full"
               />
+              {loopRange && song.duration > 0 && (
+                <div
+                  className="pointer-events-none absolute top-1/2 h-2 -translate-y-1/2 rounded-full bg-amber-400/45 ring-1 ring-amber-300/70"
+                  style={{
+                    left: `${Math.max(0, Math.min(100, ((loopRange[0] + 1.2) / (song.duration + 1.7)) * 100))}%`,
+                    width: `${Math.max(1, Math.min(100, ((loopRange[1] - loopRange[0]) / (song.duration + 1.7)) * 100))}%`,
+                  }}
+                />
+              )}
               {frictionPoints.length > 0 && song.duration > 0 && (
                 <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2">
                   {frictionPoints.map((pt, i) => {
@@ -1123,71 +1189,94 @@ export const FallingNotesMode: React.FC = () => {
             loopRange={loopRange}
           />
 
-          {/* Slide-Over Song Library Drawer (overlays left edge without shifting note alignment!) */}
+          {/* Song Library: iOS Detent Bottom Sheet on mobile, Slide-Over Drawer on desktop */}
           {libraryOpen && (
-            <aside className="absolute inset-y-0 left-0 z-20 flex w-[86vw] max-w-72 flex-col border-r border-white/[0.09] bg-[#0d111c]/95 shadow-2xl backdrop-blur-xl">
-              <div className="border-b border-slate-800 p-3">
-                <div className="mb-2.5 flex items-center justify-between">
-                  <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
-                    <ListMusic className="h-3.5 w-3.5 text-emerald-400" />
-                    Song Library
-                  </h2>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => setLibraryOpen(false)}
-                      className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-                      title="Close Song Library"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
+            <div
+              className={
+                isMobile
+                  ? 'fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm'
+                  : 'contents'
+              }
+            >
+              {isMobile && <div className="flex-1" onClick={() => setLibraryOpen(false)} />}
+              <aside
+                data-testid="song-library-panel"
+                className={
+                  isMobile
+                    ? 'safe-bottom flex max-h-[80dvh] w-full flex-col rounded-t-3xl border-t border-white/[0.12] bg-[#0e121c] shadow-2xl'
+                    : 'absolute inset-y-0 left-0 z-20 flex w-[86vw] max-w-72 flex-col border-r border-white/[0.09] bg-[#0d111c]/95 shadow-2xl backdrop-blur-xl'
+                }
+              >
+                {isMobile && (
+                  <div className="flex justify-center pt-2.5 pb-1">
+                    <div className="h-1 w-10 rounded-full bg-white/25" />
+                  </div>
+                )}
+                <div className="border-b border-slate-800 p-3">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                      <ListMusic className="h-3.5 w-3.5 text-emerald-400" />
+                      Song Library
+                    </h2>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setLibraryOpen(false)}
+                        className="flex min-h-9 min-w-9 items-center justify-center rounded-full p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                        title="Close Song Library"
+                        aria-label="Close Song Library"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Search Input */}
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={`Search ${allSongs.length} songs or artists...`}
+                    className="mb-2 w-full rounded-xl border border-slate-800 bg-[#0b0e14] px-3 py-2 text-xs text-slate-200 placeholder-slate-500 outline-none focus:border-emerald-500/60"
+                  />
+
+                  {/* Filter Pills: single horizontal scroll row on mobile, wrap on desktop */}
+                  <div className={isMobile ? 'no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5' : 'flex flex-wrap gap-1'}>
+                    {[
+                      { id: 'all', label: 'All' },
+                      { id: 'video-game', label: 'Video Games' },
+                      { id: 'cinematic', label: 'Cinematic' },
+                      { id: 'classic-rock', label: 'Classics' },
+                      { id: 'pop', label: 'Pop' },
+                      { id: 'classical', label: 'Classical' },
+                      { id: 'beginner', label: 'Lvl 1' },
+                      { id: 'early', label: 'Lvl 2' },
+                      { id: 'intermediate', label: 'Lvl 3' },
+                      { id: 'advanced', label: 'Lvl 4' },
+                      { id: 'custom', label: 'My Takes' },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setDifficultyFilter(f.id)}
+                        className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${difficultyFilter === f.id
+                          ? f.id === 'pop'
+                            ? 'bg-fuchsia-500/20 text-fuchsia-300 ring-1 ring-fuchsia-500/40'
+                            : f.id === 'video-game'
+                              ? 'bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40'
+                              : f.id === 'cinematic'
+                                ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+                                : f.id === 'classic-rock'
+                                  ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+                                  : 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                          : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                          }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
-
-                {/* Search Input */}
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={`Search ${allSongs.length} songs or artists...`}
-                  className="mb-2 w-full rounded-lg border border-slate-800 bg-[#0b0e14] px-2.5 py-1.5 text-[11px] text-slate-200 placeholder-slate-500 outline-none focus:border-emerald-500/60"
-                />
-
-                {/* Filter Pills */}
-                <div className="flex flex-wrap gap-1">
-                  {[
-                    { id: 'all', label: 'All' },
-                    { id: 'video-game', label: 'Video Games' },
-                    { id: 'cinematic', label: 'Cinematic' },
-                    { id: 'classic-rock', label: 'Classics' },
-                    { id: 'pop', label: 'Pop' },
-                    { id: 'classical', label: 'Classical' },
-                    { id: 'beginner', label: 'Lvl 1' },
-                    { id: 'early', label: 'Lvl 2' },
-                    { id: 'intermediate', label: 'Lvl 3' },
-                    { id: 'advanced', label: 'Lvl 4' },
-                    { id: 'custom', label: 'My Takes' },
-                  ].map((f) => (
-                    <button
-                      key={f.id}
-                      onClick={() => setDifficultyFilter(f.id)}
-                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${difficultyFilter === f.id
-                        ? f.id === 'pop'
-                          ? 'bg-fuchsia-500/20 text-fuchsia-300 ring-1 ring-fuchsia-500/40'
-                          : f.id === 'video-game'
-                            ? 'bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40'
-                            : f.id === 'cinematic'
-                              ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
-                              : f.id === 'classic-rock'
-                                ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
-                                : 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
-                        : 'bg-slate-900 text-slate-400 hover:text-slate-200'
-                        }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
 
               <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5">
                 {filteredSongs.map((s) => {
@@ -1259,7 +1348,198 @@ export const FallingNotesMode: React.FC = () => {
                   </div>
                 )}
               </div>
-            </aside>
+              </aside>
+            </div>
+          )}
+
+          {/* Mobile Practice Controls iOS Bottom Sheet */}
+          {mobileControlsOpen && (
+            <div
+              className="fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Practice Controls"
+              data-testid="mobile-controls-sheet"
+            >
+              <div className="flex-1" onClick={() => setMobileControlsOpen(false)} />
+              <div className="safe-bottom max-h-[82dvh] overflow-y-auto rounded-t-3xl border-t border-white/[0.12] bg-[#121622] px-5 pt-3 pb-5 shadow-2xl">
+                <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
+                <div className="mb-4 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-sm font-bold text-white">Practice Controls</h2>
+                    <p className="text-[11px] text-slate-400">{song.title}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMobileControlsOpen(false)}
+                    className="min-h-10 rounded-full bg-emerald-400/15 px-4 text-xs font-bold text-emerald-300"
+                  >
+                    Done
+                  </button>
+                </div>
+
+                <div className="space-y-4 text-xs">
+                  {/* Practice Style Segmented Switch (44pt targets) */}
+                  <div>
+                    <div className="mb-1.5 text-[11px] font-semibold text-slate-400">Practice Mode</div>
+                    <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#090c12] p-1">
+                      {(
+                        [
+                          { id: 'wait', label: 'Wait Mode' },
+                          { id: 'flow', label: 'Flow' },
+                          { id: 'listen', label: 'Listen' },
+                        ] as Array<{ id: PracticeStyle; label: string }>
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handlePracticeStyleChange(opt.id)}
+                          className={`min-h-11 rounded-xl font-semibold transition-colors ${practiceStyle === opt.id
+                            ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
+                            : 'text-slate-400'
+                            }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Tempo Presets + Slider */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-slate-400">Tempo</span>
+                      <span className="font-mono font-bold text-white">
+                        {Math.round(tempoScale * 100)}% ({effectiveBpm} BPM)
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5 font-mono">
+                      {[0.6, 0.75, 0.85, 1.0].map((val) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => setTempoScale(val)}
+                          className={`min-h-10 rounded-xl border font-semibold ${Math.abs(tempoScale - val) < 0.01
+                            ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-200'
+                            : 'border-white/[0.08] bg-[#0b0e14] text-slate-300'
+                            }`}
+                        >
+                          {Math.round(val * 100)}%
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="range"
+                      min={0.25}
+                      max={1.5}
+                      step={0.05}
+                      value={tempoScale}
+                      onChange={(e) => setTempoScale(parseFloat(e.target.value))}
+                      className="w-full"
+                    />
+                  </div>
+
+                  {/* Hand Isolation */}
+                  <div>
+                    <div className="mb-1.5 text-[11px] font-semibold text-slate-400">Hands</div>
+                    <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#090c12] p-1">
+                      {(['both', 'right', 'left'] as HandFilter[]).map((h) => (
+                        <button
+                          key={h}
+                          type="button"
+                          onClick={() => setHandFilter(h)}
+                          className={`min-h-10 rounded-xl font-semibold capitalize ${handFilter === h
+                            ? h === 'left'
+                              ? 'bg-indigo-400/20 text-indigo-200 ring-1 ring-indigo-400/40'
+                              : 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
+                            : 'text-slate-400'
+                            }`}
+                        >
+                          {h}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Scrubber */}
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#0b0e14] p-3">
+                    <div className="mb-1.5 flex items-center justify-between font-mono text-[11px] text-slate-400">
+                      <span>{formatTime(displayTime)}</span>
+                      <span>Position</span>
+                      <span>{formatTime(song.duration)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-1.2}
+                      max={Math.max(1, song.duration + 0.5)}
+                      step={0.05}
+                      value={displayTime}
+                      onChange={(e) => handleSeek(parseFloat(e.target.value))}
+                      className="w-full"
+                    />
+                  </div>
+
+                  {/* A-B Loop + Fit Keys + Restart + Landscape Zen */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setLoopA(Math.max(0, currentTimeRef.current))}
+                      className={`min-h-11 rounded-xl border font-semibold ${loopA !== null
+                        ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
+                        : 'border-white/[0.1] bg-[#0b0e14] text-slate-200'
+                        }`}
+                    >
+                      Set Loop A
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLoopB(Math.max((loopA ?? 0) + 1, currentTimeRef.current))}
+                      className={`min-h-11 rounded-xl border font-semibold ${loopB !== null
+                        ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
+                        : 'border-white/[0.1] bg-[#0b0e14] text-slate-200'
+                        }`}
+                    >
+                      Set Loop B
+                    </button>
+                    {fittedSongRange && (
+                      <button
+                        type="button"
+                        onClick={() => setFitToSong(!fitToSong)}
+                        className={`min-h-11 rounded-xl border font-semibold ${fitToSong
+                          ? 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200'
+                          : 'border-white/[0.1] bg-[#0b0e14] text-slate-200'
+                          }`}
+                      >
+                        {fitToSong ? `Fit: ${fittedSongRange.label}` : 'Fit Keys to Song'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetSongState(-1.2, false);
+                        setMobileControlsOpen(false);
+                      }}
+                      className="min-h-11 rounded-xl border border-white/[0.1] bg-[#0b0e14] font-semibold text-slate-200"
+                    >
+                      Restart Song
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileControlsOpen(false);
+                      setZenMode(true);
+                      if (!rotatedStage) toggleRotatedStage();
+                    }}
+                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-sky-400/40 bg-sky-400/15 font-bold text-sky-200"
+                  >
+                    <RotateCw className="h-4 w-4" />
+                    Enter Landscape Zen Stage
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
 
           {/* Minimal Floating Corner Controls when all top bars are hidden in Mobile Rotated Zen */}

@@ -3,10 +3,12 @@ import {
   Cloud,
   Keyboard,
   Mic,
+  Moon,
   Music2,
   Shield,
   SlidersHorizontal,
   Sparkles,
+  Sun,
   Volume2,
   VolumeX,
   X,
@@ -33,6 +35,8 @@ export const StudioSettingsDrawer: React.FC = () => {
     setShowComputerKeys,
     keyboardCollapsed,
     setKeyboardCollapsed,
+    theme,
+    setTheme,
     synthVolume,
     setSynthVolume,
     pianoPreset,
@@ -99,6 +103,34 @@ export const StudioSettingsDrawer: React.FC = () => {
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
               Keyboard &amp; Display
             </h3>
+
+            <div>
+              <label className="mb-1.5 block font-medium text-slate-300">Appearance</label>
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#090c12] p-1">
+                <button
+                  type="button"
+                  onClick={() => setTheme('obsidian')}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-semibold transition-all ${theme === 'obsidian'
+                      ? 'bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/40'
+                      : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                >
+                  <Moon className="h-3.5 w-3.5" />
+                  Obsidian Dark
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTheme('daylight')}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-semibold transition-all ${theme === 'daylight'
+                      ? 'bg-amber-400/20 text-amber-300 ring-1 ring-amber-400/40'
+                      : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                >
+                  <Sun className="h-3.5 w-3.5" />
+                  Daylight Ivory
+                </button>
+              </div>
+            </div>
 
             <div>
               <label className="mb-1.5 block font-medium text-slate-300">Keyboard Range</label>
@@ -233,6 +265,9 @@ export const StudioSettingsDrawer: React.FC = () => {
               <p className="mt-1.5 text-[10px] text-slate-400">
                 {PIANO_PRESETS[pianoPreset].description}
               </p>
+              <div className="mt-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-200">
+                iPhone tip: Make sure the side Silent Switch is turned off to hear piano playback.
+              </div>
             </div>
 
             <div className="border-t border-white/[0.06] pt-3">

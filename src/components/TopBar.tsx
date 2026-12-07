@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Flame,
   Keyboard,
@@ -10,6 +10,8 @@ import {
   Shield,
   ShieldOff,
   SlidersHorizontal,
+  Volume2,
+  X,
 } from 'lucide-react';
 import { getRankForXp } from '../music/curriculum';
 import { midiToNoteName } from '../music/notes';
@@ -63,11 +65,13 @@ export const TopBar: React.FC = () => {
     setNavCollapsed,
     zenMode,
     setZenMode,
+    isMobile,
     isCompactLandscape,
     midiDevices,
     dailyProgress,
   } = usePiano();
 
+  const [audioSheetOpen, setAudioSheetOpen] = useState(false);
   const compactBar = zenMode || isCompactLandscape;
 
   const rank = getRankForXp(dailyProgress.totalXp);
@@ -94,7 +98,7 @@ export const TopBar: React.FC = () => {
           onClick={() => setNavCollapsed(!navCollapsed)}
           aria-label={navCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           title={navCollapsed ? 'Expand left sidebar' : 'Collapse left sidebar'}
-          className={`flex shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#121622] text-slate-300 transition-colors hover:border-emerald-400/40 hover:text-white ${compactBar ? 'h-6 w-6' : 'h-8 w-8'
+          className={`flex shrink-0 items-center justify-center rounded-xl border border-white/[0.09] bg-[#121622] text-slate-300 transition-colors hover:border-emerald-400/40 hover:text-white ${compactBar ? 'h-8 w-8' : 'h-10 w-10 sm:h-8 sm:w-8'
             }`}
         >
           {navCollapsed ? (
@@ -165,108 +169,131 @@ export const TopBar: React.FC = () => {
           </button>
         )}
 
-        {/* Digital Piano Mic & Live Pitch Pill */}
-        <div
-          className={`flex items-center gap-1 rounded-full border border-white/[0.09] bg-[#121622] ${compactBar ? 'p-0.5' : 'p-1'
-            }`}
-        >
+        {/* Mobile Smart Audio Capsule (replaces 4 cryptic icon buttons with 1 clear pill + Audio Sheet) */}
+        {isMobile ? (
           <button
             type="button"
-            onClick={() => (micRunning ? void stopMic() : void startMic())}
-            className={`flex items-center gap-1.5 rounded-full font-semibold transition-all ${compactBar ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs sm:px-3'
-              } ${micRunning
-                ? 'mic-pulse bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/40'
-                : 'bg-white/[0.06] text-slate-200 hover:bg-white/[0.12]'
+            data-testid="mobile-audio-capsule"
+            onClick={() => setAudioSheetOpen(true)}
+            className={`flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all ${micRunning
+              ? 'mic-pulse border-amber-400/45 bg-amber-400/15 text-amber-200'
+              : 'border-white/[0.1] bg-[#121622] text-slate-200'
               }`}
-            title={
-              micRunning
-                ? 'Stop listening to digital piano microphone'
-                : 'Listen to your digital piano via microphone'
-            }
+            title="Audio, Microphone & Echo-Guard controls"
           >
             {micRunning ? (
-              <Mic className={`${compactBar ? 'h-3 w-3' : 'h-3.5 w-3.5'} text-amber-300`} />
+              <Mic className="h-3.5 w-3.5 text-amber-300" />
             ) : (
-              <MicOff className={`${compactBar ? 'h-3 w-3' : 'h-3.5 w-3.5'} text-slate-400`} />
+              <MicOff className="h-3.5 w-3.5 text-slate-400" />
             )}
-            {!compactBar && (
-              <span className="hidden sm:inline">{micRunning ? 'Listening' : 'Mic Off'}</span>
-            )}
+            <span className="font-mono text-[11px]">
+              {micRunning ? (detectedLabel ? `Mic · ${detectedLabel}` : 'Mic On') : 'Audio'}
+            </span>
           </button>
-
-          {/* Live Level & Detected Note Readout */}
-          {micRunning && (
-            <div className="hidden items-center gap-2 px-2 md:flex">
-              <div className="flex h-3.5 items-end gap-0.5">
-                {[0.18, 0.36, 0.56, 0.78].map((thresh, i) => (
-                  <span
-                    key={i}
-                    className={`w-1 rounded-full transition-all duration-75 ${micTelemetry.level >= thresh
-                        ? i >= 3
-                          ? 'bg-amber-400'
-                          : 'bg-emerald-400'
-                        : 'bg-white/15'
-                      }`}
-                    style={{ height: `${35 + i * 16}%` }}
-                  />
-                ))}
-              </div>
-              <div className="min-w-[50px] text-center font-mono text-[11px] font-semibold">
-                {detectedLabel ? (
-                  <span className="text-amber-300">
-                    {detectedLabel}
-                    {micTelemetry.detected.length === 1 && primaryPitch && (
-                      <span className="ml-1 text-[9px] text-slate-400">
-                        {primaryPitch.cents >= 0 ? `+${primaryPitch.cents}` : primaryPitch.cents}¢
-                      </span>
-                    )}
-                  </span>
-                ) : (
-                  <span className="text-slate-500">—</span>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Echo-Guard quick toggle */}
-          <button
-            type="button"
-            onClick={() => setEchoGuard(!echoGuard)}
-            title={
-              echoGuard
-                ? 'Echo-Guard ON: App piano synth muted while mic listens (prevents speaker feedback)'
-                : 'Echo-Guard OFF: App synth plays aloud (recommended with headphones)'
-            }
-            className={`rounded-full transition-colors ${compactBar ? 'p-1' : 'p-1.5'} ${echoGuard
-                ? 'text-emerald-400 hover:bg-white/[0.06]'
-                : 'text-slate-500 hover:bg-white/[0.06] hover:text-slate-300'
+        ) : (
+          /* Desktop Digital Piano Mic & Live Pitch Pill */
+          <div
+            className={`flex items-center gap-1 rounded-full border border-white/[0.09] bg-[#121622] ${compactBar ? 'p-0.5' : 'p-1'
               }`}
           >
-            {echoGuard ? (
-              <Shield className={compactBar ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
-            ) : (
-              <ShieldOff className={compactBar ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
-            )}
-          </button>
-
-          {/* Calibrate Mic Button */}
-          {!compactBar && (
             <button
               type="button"
-              onClick={() => setCalibrationOpen(true)}
-              title="Calibrate Digital Piano Microphone"
-              className="rounded-full px-2 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:bg-white/[0.07] hover:text-white sm:px-2.5"
+              onClick={() => (micRunning ? void stopMic() : void startMic())}
+              className={`flex items-center gap-1.5 rounded-full font-semibold transition-all ${compactBar ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs sm:px-3'
+                } ${micRunning
+                  ? 'mic-pulse bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/40'
+                  : 'bg-white/[0.06] text-slate-200 hover:bg-white/[0.12]'
+                }`}
+              title={
+                micRunning
+                  ? 'Stop listening to digital piano microphone'
+                  : 'Listen to your digital piano via microphone'
+              }
             >
-              Tune
+              {micRunning ? (
+                <Mic className={`${compactBar ? 'h-3 w-3' : 'h-3.5 w-3.5'} text-amber-300`} />
+              ) : (
+                <MicOff className={`${compactBar ? 'h-3 w-3' : 'h-3.5 w-3.5'} text-slate-400`} />
+              )}
+              {!compactBar && (
+                <span className="hidden sm:inline">{micRunning ? 'Listening' : 'Mic Off'}</span>
+              )}
             </button>
-          )}
-        </div>
+
+            {/* Live Level & Detected Note Readout */}
+            {micRunning && (
+              <div className="hidden items-center gap-2 px-2 md:flex">
+                <div className="flex h-3.5 items-end gap-0.5">
+                  {[0.18, 0.36, 0.56, 0.78].map((thresh, i) => (
+                    <span
+                      key={i}
+                      className={`w-1 rounded-full transition-all duration-75 ${micTelemetry.level >= thresh
+                          ? i >= 3
+                            ? 'bg-amber-400'
+                            : 'bg-emerald-400'
+                          : 'bg-white/15'
+                        }`}
+                      style={{ height: `${35 + i * 16}%` }}
+                    />
+                  ))}
+                </div>
+                <div className="min-w-[50px] text-center font-mono text-[11px] font-semibold">
+                  {detectedLabel ? (
+                    <span className="text-amber-300">
+                      {detectedLabel}
+                      {micTelemetry.detected.length === 1 && primaryPitch && (
+                        <span className="ml-1 text-[9px] text-slate-400">
+                          {primaryPitch.cents >= 0 ? `+${primaryPitch.cents}` : primaryPitch.cents}¢
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="text-slate-500">—</span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Echo-Guard quick toggle */}
+            <button
+              type="button"
+              onClick={() => setEchoGuard(!echoGuard)}
+              title={
+                echoGuard
+                  ? 'Echo-Guard ON: App piano synth muted while mic listens (prevents speaker feedback)'
+                  : 'Echo-Guard OFF: App synth plays aloud (recommended with headphones)'
+              }
+              className={`rounded-full transition-colors ${compactBar ? 'p-1' : 'p-1.5'} ${echoGuard
+                  ? 'text-emerald-400 hover:bg-white/[0.06]'
+                  : 'text-slate-500 hover:bg-white/[0.06] hover:text-slate-300'
+                }`}
+            >
+              {echoGuard ? (
+                <Shield className={compactBar ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+              ) : (
+                <ShieldOff className={compactBar ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+              )}
+            </button>
+
+            {/* Calibrate Mic Button */}
+            {!compactBar && (
+              <button
+                type="button"
+                onClick={() => setCalibrationOpen(true)}
+                title="Calibrate Digital Piano Microphone"
+                className="rounded-full px-2 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:bg-white/[0.07] hover:text-white sm:px-2.5"
+              >
+                Tune
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Unified Studio Settings Drawer Trigger */}
         <button
           type="button"
           onClick={() => setSettingsOpen(!settingsOpen)}
-          className={`flex items-center justify-center rounded-full border transition-colors ${compactBar ? 'h-7 w-7' : 'h-9 w-9'
+          className={`flex items-center justify-center rounded-full border transition-colors ${compactBar ? 'h-8 w-8' : 'h-10 w-10 sm:h-9 sm:w-9'
             } ${settingsOpen
               ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-300'
               : 'border-white/[0.09] bg-[#121622] text-slate-300 hover:border-white/[0.18] hover:text-white'
@@ -276,6 +303,97 @@ export const TopBar: React.FC = () => {
           <SlidersHorizontal className={compactBar ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
         </button>
       </div>
+
+      {/* Mobile Smart Audio & Input Bottom Sheet */}
+      {audioSheetOpen && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Audio and Microphone Controls"
+        >
+          <div className="flex-1" onClick={() => setAudioSheetOpen(false)} />
+          <div className="safe-bottom rounded-t-3xl border-t border-white/[0.12] bg-[#121622] px-5 pt-3 pb-5 shadow-2xl">
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
+            <div className="mb-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Volume2 className="h-4 w-4 text-emerald-400" />
+                <h2 className="text-sm font-bold text-white">Audio &amp; Piano Input</h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close audio controls"
+                onClick={() => setAudioSheetOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-slate-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                iPhone tip: Make sure the side Silent Switch is turned off to hear piano playback.
+              </div>
+
+              <button
+                type="button"
+                onClick={() => (micRunning ? void stopMic() : void startMic())}
+                className={`flex min-h-11 w-full items-center justify-between rounded-2xl border px-4 py-3 font-semibold ${micRunning
+                  ? 'border-amber-400/45 bg-amber-400/15 text-amber-100'
+                  : 'border-white/[0.1] bg-[#0b0e14] text-white'
+                  }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  {micRunning ? <Mic className="h-4 w-4 text-amber-300" /> : <MicOff className="h-4 w-4 text-slate-400" />}
+                  {micRunning ? 'Microphone Listening (Tap to Stop)' : 'Enable Piano Microphone'}
+                </span>
+                <span className="font-mono text-[11px] text-amber-300">
+                  {micRunning ? detectedLabel ?? 'Active' : 'Off'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setEchoGuard(!echoGuard)}
+                className="flex min-h-11 w-full items-center justify-between rounded-2xl border border-white/[0.1] bg-[#0b0e14] px-4 py-3 text-left"
+              >
+                <span className="pr-3">
+                  <span className="block font-semibold text-white">Echo-Guard</span>
+                  <span className="block text-[11px] text-slate-400">
+                    Mutes app piano speaker while mic listens to your real piano
+                  </span>
+                </span>
+                <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${echoGuard ? 'bg-emerald-400/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>
+                  {echoGuard ? 'ON' : 'OFF'}
+                </span>
+              </button>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAudioSheetOpen(false);
+                    setCalibrationOpen(true);
+                  }}
+                  className="min-h-11 rounded-xl border border-white/[0.1] bg-white/[0.05] px-3 py-2 font-semibold text-slate-200"
+                >
+                  Calibrate Mic
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAudioSheetOpen(false);
+                    setSettingsOpen(true);
+                  }}
+                  className="min-h-11 rounded-xl border border-emerald-400/35 bg-emerald-400/15 px-3 py-2 font-semibold text-emerald-200"
+                >
+                  All Settings
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 };

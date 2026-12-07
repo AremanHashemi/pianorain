@@ -5,7 +5,9 @@ export interface DetectedPitch {
   frequency: number;
   cents: number;
   confidence: number; // 0..1
-  amplitude: number;  // normalized strength 0..1
+  amplitude: number;  // normalized strength 0..1 (relative to frame peak)
+  rawAmplitude?: number; // absolute linear magnitude at fundamental (stable across decay frames)
+  localOnsetRatio?: number; // ratio of current bin energy to recent baseline (>1.6 = fresh local strike)
 }
 
 export interface MonophonicOptions {
@@ -26,6 +28,8 @@ export interface PolyphonicOptions {
   sensitivity?: number; // 0.1..1.0 (higher = more sensitive)
   expectedMidis?: number[];
   noiseProfile?: Float32Array | null;
+  prevMagnitudes?: Float32Array | null;
+  spectralWhitening?: boolean;
 }
 
 export function computeRmsDb(samples: Float32Array): { rms: number; db: number } {
@@ -249,8 +253,76 @@ export function dbSpectrumToLinear(dbData: Float32Array): Float32Array {
 
 const HARMONIC_WEIGHTS = [1.0, 0.72, 0.48, 0.32, 0.20];
 // Semitone offsets for exact overtones h = 2..8
+const ALL_OVERTONE_SEMITONES = new Set([12, 19, 24, 28, 31, 34, 36]);
 const UPPER_OVERTONE_SEMITONES = new Set([19, 24, 28, 31, 34, 36]);
-const DECAY_HARMONIC_SEMITONES = new Set([12, 19, 24, 28]);
+const DECAY_HARMONIC_SEMITONES = new Set([12, 19, 24, 28, 31, 36]);
+
+/**
+ * Upper bound on stiff-string piano inharmonicity coefficient B(midi) across acoustic
+ * upright and grand pianos (Fletcher's dispersion: f_h = h * f0 * sqrt(1 + B * h^2)).
+ */
+export function estimateMaxPianoInharmonicity(midi: number): number {
+  if (midi < 36) return 0.00032;
+  if (midi <= 60) return 0.00036;
+  return Math.min(0.0016, 0.00036 * Math.pow(2, (midi - 60) / 15));
+}
+
+/**
+ * Klapuri (2006) inspired log-subband spectral whitening:
+ * Estimates smooth 1/3-octave local spectral envelope and gently compresses dominant
+ * resonances / mic bass roll-off without amplifying silent noise floors.
+ */
+export function whitenMagnitudeSpectrum(
+  magnitudes: Float32Array,
+  sampleRate: number,
+  fftSize: number,
+  gamma = 0.33
+): Float32Array {
+  const binHz = sampleRate / fftSize;
+  const out = new Float32Array(magnitudes.length);
+  const minBin = Math.max(2, Math.floor(26 / binHz));
+  const maxBin = Math.min(magnitudes.length - 1, Math.ceil(6400 / binHz));
+  if (maxBin <= minBin + 4) {
+    out.set(magnitudes);
+    return out;
+  }
+
+  // Prefix sum for O(1) log-proportional subband moving average (~1/3 octave around each bin)
+  const prefix = new Float64Array(magnitudes.length + 1);
+  let activeSum = 0;
+  let activeCount = 0;
+  for (let i = 0; i < magnitudes.length; i++) {
+    prefix[i + 1] = prefix[i] + magnitudes[i];
+    if (i >= minBin && i <= maxBin && magnitudes[i] > 0) {
+      activeSum += magnitudes[i];
+      activeCount++;
+    }
+  }
+
+  const refEnv = activeCount > 0 ? activeSum / activeCount : 0;
+  if (refEnv < 1e-6) {
+    out.set(magnitudes);
+    return out;
+  }
+
+  const envFloor = refEnv * 0.35;
+  for (let i = 0; i < magnitudes.length; i++) {
+    if (i < minBin || i > maxBin) {
+      out[i] = magnitudes[i];
+      continue;
+    }
+    const halfSpan = Math.max(4, Math.round(i * 0.14)); // ~±2.3 semitones
+    const lo = Math.max(minBin, i - halfSpan);
+    const hi = Math.min(maxBin, i + halfSpan);
+    const localMean = (prefix[hi + 1] - prefix[lo]) / Math.max(1, hi - lo + 1);
+    const weight = Math.max(
+      0.58,
+      Math.min(2.15, Math.pow(refEnv / Math.max(localMean, envFloor), gamma))
+    );
+    out[i] = magnitudes[i] * weight;
+  }
+  return out;
+}
 
 interface TonalPeakSample {
   peak: number;
@@ -263,10 +335,11 @@ interface TonalPeakSample {
 function sampleBinPeak(
   spec: Float32Array,
   targetBin: number,
-  toleranceBins: number
+  toleranceBins: number,
+  upperExtraBins = 0
 ): { peak: number; peakBin: number } {
   const lo = Math.max(1, Math.floor(targetBin - toleranceBins));
-  const hi = Math.min(spec.length - 2, Math.ceil(targetBin + toleranceBins));
+  const hi = Math.min(spec.length - 2, Math.ceil(targetBin + toleranceBins + upperExtraBins));
   let peak = 0;
   let peakBin = Math.round(targetBin);
   for (let b = lo; b <= hi; b++) {
@@ -276,6 +349,26 @@ function sampleBinPeak(
     }
   }
   return { peak, peakBin };
+}
+
+/**
+ * Samples harmonic h >= 2 using an asymmetric upward-stretched window covering both
+ * pure digital harmonics (B = 0) and stiff-string acoustic upright/grand partials.
+ */
+function sampleHarmonicPeak(
+  spec: Float32Array,
+  f0: number,
+  h: number,
+  midi: number,
+  binHz: number,
+  baseRelTol = 0.022
+): { peak: number; peakBin: number } {
+  const pureBin = (f0 * h) / binHz;
+  const maxB = estimateMaxPianoInharmonicity(midi);
+  const stretchedBin = (h * f0 * Math.sqrt(1 + maxB * h * h)) / binHz;
+  const tol = Math.max(1.3, pureBin * (baseRelTol + 0.0015 * h));
+  const stretchExtra = Math.max(0, stretchedBin - pureBin);
+  return sampleBinPeak(spec, pureBin, tol, stretchExtra);
 }
 
 /**
@@ -370,7 +463,17 @@ export function detectPolyphonicPitches(
   const expectedSet = options.expectedMidis ? new Set(options.expectedMidis) : null;
 
   const binHz = sampleRate / fftSize;
-  const residual = subtractNoiseProfile(magnitudes, options.noiseProfile, 1.65);
+  const noiseCleaned = subtractNoiseProfile(magnitudes, options.noiseProfile, 1.65);
+  const residual = options.spectralWhitening
+    ? whitenMagnitudeSpectrum(noiseCleaned, sampleRate, fftSize)
+    : noiseCleaned;
+  // Keep an immutable pre-subtraction copy so bass notes (e.g. C3 in C3+C4+E4+G4) can still confirm
+  // shared chord harmonics after upper chord tones are extracted, and to guard semitone skirts.
+  const cleanedSpec = new Float32Array(residual);
+  const prevCleaned =
+    options.prevMagnitudes && options.prevMagnitudes.length === magnitudes.length
+      ? subtractNoiseProfile(options.prevMagnitudes, options.noiseProfile, 1.65)
+      : null;
 
   // Estimate global peak and spectral floor across useful piano range
   let globalMax = 0;
@@ -423,41 +526,79 @@ export function detectPolyphonicPitches(
       if (fund.peak < laptopBassFloor) continue;
 
       // Neighboring semitone spectral-skirt guard (±1 semitone)
+      // Rejects spectral leakage & subtraction shoulders (e.g. D#4 next to D4/E4, B3 next to C4, G#2 next to A2/G2).
       const neighborFund = Math.max(
         detectedFundByMidi.get(midi - 1) ?? 0,
         detectedFundByMidi.get(midi + 1) ?? 0
       );
-      if (neighborFund > 0 && fund.peak < neighborFund * 0.42) continue;
+      const isExpectedNote = expectedSet?.has(midi) ?? false;
+      if (neighborFund > 0 && !isExpectedNote) {
+        if (fund.peak < neighborFund * 0.58 || fund.prominence < minProminence + 1.1) continue;
+      }
+
+      // Also guard against a weak skirt next to an unextracted loud semitone neighbor in cleanedSpec
+      if (!isExpectedNote) {
+        const lowerNeighborBin = midiToFrequency(midi - 1, a4Hz) / binHz;
+        const upperNeighborBin = midiToFrequency(midi + 1, a4Hz) / binHz;
+        const rawNeighborPeak = Math.max(
+          lowerNeighborBin >= 2 ? sampleBinPeak(cleanedSpec, lowerNeighborBin, Math.max(1, lowerNeighborBin * 0.02)).peak : 0,
+          upperNeighborBin < cleanedSpec.length - 2 ? sampleBinPeak(cleanedSpec, upperNeighborBin, Math.max(1, upperNeighborBin * 0.02)).peak : 0
+        );
+        if (rawNeighborPeak > fund.peak * 2.1 && fund.prominence < minProminence + 1.6) {
+          continue;
+        }
+      }
 
       let score = fund.peak * HARMONIC_WEIGHTS[0];
       let activeHarmonics = 1;
+      let sharedChordHarmonics = 0;
       let h2Peak = 0;
       let h3Peak = 0;
       let h4Peak = 0;
       let overtoneSum = 0;
 
+      const harmonicSemitoneOffsets = [0, 0, 12, 19, 24, 28];
       for (let h = 2; h <= HARMONIC_WEIGHTS.length; h++) {
         const fh = f0 * h;
         const binh = fh / binHz;
         if (binh >= residual.length - 2) break;
-        // Widen tolerance slightly at higher harmonics for stiff-string piano inharmonicity
-        const tolh = Math.max(1.3, binh * (0.022 + 0.002 * h));
-        const harm = sampleBinPeak(residual, binh, tolh);
-        if (h === 2) h2Peak = harm.peak;
-        if (h === 3) h3Peak = harm.peak;
-        if (h === 4) h4Peak = harm.peak;
+        const harm = sampleHarmonicPeak(residual, f0, h, midi, binHz, 0.022);
+        let effectiveHarmPeak = harm.peak;
 
-        const capped = Math.min(harm.peak, fund.peak * 1.45);
+        // Shared-harmonic bass rescue (e.g. C3 bass while right hand already claimed C4/G4/C5):
+        // If an already-detected chord tone sits on this bass note's exact harmonic, consult the
+        // pre-subtraction spectrum so the bass fundamental isn't wrongly rejected for "missing harmonics".
+        const harmonicMidi = midi + (harmonicSemitoneOffsets[h] ?? 0);
+        if (midi < 60 && usedMidis.has(harmonicMidi) && effectiveHarmPeak < avgMag * 3.0) {
+          const rawHarm = sampleHarmonicPeak(cleanedSpec, f0, h, midi, binHz, 0.022);
+          if (rawHarm.peak > avgMag * 3.5) {
+            effectiveHarmPeak = Math.min(rawHarm.peak, fund.peak * 0.85);
+            sharedChordHarmonics++;
+          }
+        }
+
+        if (h === 2) h2Peak = effectiveHarmPeak;
+        if (h === 3) h3Peak = effectiveHarmPeak;
+        if (h === 4) h4Peak = effectiveHarmPeak;
+
+        const capped = Math.min(effectiveHarmPeak, fund.peak * 1.45);
         score += capped * HARMONIC_WEIGHTS[h - 1];
-        overtoneSum += harm.peak * HARMONIC_WEIGHTS[h - 1];
-        if (harm.peak > avgMag * 3.0) activeHarmonics++;
+        overtoneSum += effectiveHarmPeak * HARMONIC_WEIGHTS[h - 1];
+        if (effectiveHarmPeak > avgMag * 3.0) activeHarmonics++;
       }
 
       // If fundamental is below baseMinFund (e.g. phone/laptop mic bass roll-off),
-      // only allow it when backed by an unmistakable multi-harmonic ladder (h=2 AND h=3 present!)
+      // allow when backed by a multi-harmonic ladder OR a genuine sharp bass fundamental whose
+      // harmonics are shared with already-detected upper chord tones (e.g. C3 under C4+E4+G4).
       const hasStrongSpeakerLadder =
         activeHarmonics >= 3 && h2Peak > floorThreshold * 0.75 && h3Peak > floorThreshold * 0.55;
-      if (fund.peak < baseMinFund && !hasStrongSpeakerLadder) continue;
+      const hasSharedChordBassSupport =
+        midi < 55 &&
+        sharedChordHarmonics >= 1 &&
+        activeHarmonics >= 2 &&
+        fund.peak >= floorThreshold * 0.36 &&
+        fund.prominence >= minProminence + 0.5;
+      if (fund.peak < baseMinFund && !hasStrongSpeakerLadder && !hasSharedChordBassSupport) continue;
 
       // Bass notes (< C3) must have harmonic confirmation to reject room/hum rumble
       if (midi < 48 && activeHarmonics < 2) continue;
@@ -549,6 +690,15 @@ export function detectPolyphonicPitches(
     const refinedFreq = refinedBin * binHz;
     const { cents } = frequencyToMidiCents(refinedFreq, a4Hz);
 
+    // Measure per-note local onset ratio on the untouched cleaned spectrum vs recent baseline
+    let localOnsetRatio: number | undefined;
+    if (prevCleaned) {
+      const onsetTol = Math.max(1.2, refinedBin * 0.022);
+      const curRaw = sampleBinPeak(cleanedSpec, refinedBin, onsetTol).peak;
+      const prevRaw = sampleBinPeak(prevCleaned, refinedBin, onsetTol).peak;
+      localOnsetRatio = curRaw / Math.max(prevRaw, avgMag * 1.5, 1e-6);
+    }
+
     usedMidis.add(bestMidi);
     detectedFundByMidi.set(bestMidi, bestFundPeak);
     detected.push({
@@ -557,33 +707,57 @@ export function detectPolyphonicPitches(
       cents: Math.max(-50, Math.min(50, cents)),
       confidence: Math.min(1, bestScore / (globalMax * 1.5)),
       amplitude: Math.min(1, bestFundPeak / Math.max(globalMax, 1e-6)),
+      rawAmplitude: bestFundPeak,
+      ...(localOnsetRatio !== undefined ? { localOnsetRatio } : {}),
       fundPeak: bestFundPeak,
       overtoneScore: bestOvertoneScore,
     });
 
+    // Detect whether an independent right-hand chord is sounding above this bass note
+    // (e.g. E4 at +16 above C3 in C3+C4+E4+G4). Non-harmonic interior tones never appear in a
+    // single note's harmonic series, so their presence proves this is a polyphonic two-hand chord
+    // rather than a single bass-rolled-off speaker note.
+    let hasUpperChordContext = false;
+    if (bestMidi < 60) {
+      for (const nonHarmOffset of [14, 15, 16, 17, 21, 22]) {
+        const chordMidi = bestMidi + nonHarmOffset;
+        if (chordMidi > maxMidi) continue;
+        const cBin = midiToFrequency(chordMidi, a4Hz) / binHz;
+        if (cBin < 2 || cBin >= residual.length - 2) continue;
+        const cPeak = sampleTonalPeak(residual, cBin, Math.max(1, cBin * 0.022), avgMag);
+        if (cPeak.isLocalMax && cPeak.prominence >= minProminence && cPeak.peak > Math.max(floorThreshold, bestFundPeak * 0.85)) {
+          hasUpperChordContext = true;
+          break;
+        }
+      }
+    }
+
     // Check whether this note exhibits a phone/laptop speaker bass-rolled-off harmonic profile:
     // On phone/laptop speakers with bass roll-off, even upper partials (h=4, h=5) exceed the fundamental,
-    // whereas in a genuine two-hand chord (e.g. C3 + C4 + E4 + G4) h=4 & h=5 stay below the root.
+    // whereas in a genuine two-hand chord (e.g. C3 + C4 + E4 + G4) we preserve upper chord tones.
     const h2Check = sampleBinPeak(residual, (refinedFreq * 2) / binHz, Math.max(1.5, ((refinedFreq * 2) / binHz) * 0.026));
     const h3Check = sampleBinPeak(residual, (refinedFreq * 3) / binHz, Math.max(1.5, ((refinedFreq * 3) / binHz) * 0.028));
     const h4Check = sampleBinPeak(residual, (refinedFreq * 4) / binHz, Math.max(1.5, ((refinedFreq * 4) / binHz) * 0.030));
     const h5Check = sampleBinPeak(residual, (refinedFreq * 5) / binHz, Math.max(1.5, ((refinedFreq * 5) / binHz) * 0.032));
     const isSpeakerBoostedOvertone =
-      (Math.max(h2Check.peak, h3Check.peak) > bestFundPeak * 1.25 &&
+      !hasUpperChordContext &&
+      ((Math.max(h2Check.peak, h3Check.peak) > bestFundPeak * 1.25 &&
         h4Check.peak > bestFundPeak * 1.1 &&
         h5Check.peak > bestFundPeak * 0.75) ||
-      // Bass-attenuated register (< G3) where 2nd AND 5th/3rd harmonics tower over a weak fundamental
-      (bestMidi < 59 &&
-        h2Check.peak > bestFundPeak * 1.35 &&
-        Math.max(h3Check.peak, h5Check.peak) > bestFundPeak * 1.2 &&
-        h5Check.peak > bestFundPeak * 0.9);
+        // Bass-attenuated register (< G3) where 2nd AND 5th/3rd harmonics tower over a weak fundamental
+        (bestMidi < 59 &&
+          h2Check.peak > bestFundPeak * 1.35 &&
+          Math.max(h3Check.peak, h5Check.peak) > bestFundPeak * 1.2 &&
+          h5Check.peak > bestFundPeak * 0.9));
 
-    // Iterative harmonic subtraction at refinedFreq (h = 1..8) centered on actual peak bins
+    // Iterative harmonic subtraction at refinedFreq (h = 1..8) centered on actual (stretched) peak bins
     for (let h = 1; h <= 8; h++) {
       const targetBin = (refinedFreq * h) / binHz;
       if (targetBin >= residual.length - 2) break;
-      const searchTol = Math.max(1.5, targetBin * (0.020 + 0.0025 * h));
-      const { peak, peakBin } = sampleBinPeak(residual, targetBin, searchTol);
+      const { peak, peakBin } =
+        h === 1
+          ? sampleBinPeak(residual, targetBin, Math.max(1.5, targetBin * 0.022))
+          : sampleHarmonicPeak(residual, refinedFreq, h, bestMidi, binHz, 0.020);
       if (peak <= 0) continue;
 
       let subtractAmount: number;
@@ -622,20 +796,29 @@ export function detectPolyphonicPitches(
         subtractAmount = isExpectedUpper ? Math.min(peak, bestFundPeak * 0.55) * 0.92 : peak * 0.98;
       }
 
-      const cancelRadius = Math.max(2, Math.ceil(targetBin * 0.026));
+      // Flat-top Tukey-like cancellation window wipes out the full spectral main lobe
+      // without carving a center hole that leaves two artificial local-max "shoulders" at ±1 semitone.
+      const cancelRadius = Math.max(3, Math.ceil(targetBin * 0.032));
+      const flatCore = Math.max(1.2, cancelRadius * 0.45);
       const lo = Math.max(0, Math.floor(peakBin - cancelRadius));
       const hi = Math.min(residual.length - 1, Math.ceil(peakBin + cancelRadius));
       for (let b = lo; b <= hi; b++) {
-        const dist = Math.abs(b - peakBin) / (cancelRadius + 0.6);
-        const shape = Math.max(0, 1 - dist * dist);
+        const absDist = Math.abs(b - peakBin);
+        let shape: number;
+        if (absDist <= flatCore) {
+          shape = 1.0;
+        } else {
+          const t = (absDist - flatCore) / Math.max(0.5, cancelRadius - flatCore + 0.5);
+          shape = t >= 1 ? 0 : 0.5 * (1 + Math.cos(Math.PI * t));
+        }
         residual[b] = Math.max(0, residual[b] - subtractAmount * shape);
       }
     }
   }
 
-  // Pass 2: Harmonic-Ladder Pruner
-  // Sort low-to-high and strip any residual upper overtones (h=3..8: +19, +24, +28, +31, +34, +36)
-  // of a detected lower note unless explicitly expected in the current exercise.
+  // Pass 2: Harmonic-Ladder & Dual-Parent Convergence Pruner
+  // Sort low-to-high and strip residual upper overtones (+19..+36) AND constructive dual-parent
+  // overtone convergences (e.g. C4 + G4 converging on G5, or C4 + F4 converging on C6).
   detected.sort((a, b) => a.midi - b.midi);
   const pruned: DetectedPitch[] = [];
   for (const cand of detected) {
@@ -643,16 +826,32 @@ export function detectPolyphonicPitches(
     let isUpperOvertoneGhost = false;
 
     if (!isExpected) {
+      let overtoneParentCount = 0;
+      let overtoneParentAmpSum = 0;
+
       for (const lower of pruned) {
         const interval = cand.midi - lower.midi;
+        if (ALL_OVERTONE_SEMITONES.has(interval)) {
+          overtoneParentCount++;
+          overtoneParentAmpSum += lower.amplitude;
+        }
         if (UPPER_OVERTONE_SEMITONES.has(interval)) {
-          // For a 12th (+19, e.g. C4 -> G5 ghost vs C3 + G4 chord), prune ghosts below 0.62x root;
+          // For a 12th (+19): allow genuine midrange chord fifths (e.g. C3 + G4) at 0.62x,
+          // while pruning high upper-register overtone ghosts (D5+, e.g. C4 -> G5) up to 0.78x;
           // for 2+ octave upper partials (+24..+36), prune aggressively unless clearly independent.
-          const pruneRatio = interval === 19 ? 0.62 : 0.95;
+          const pruneRatio = interval === 19 ? (cand.midi >= 74 ? 0.78 : 0.62) : 0.96;
           if (cand.amplitude < lower.amplitude * pruneRatio) {
             isUpperOvertoneGhost = true;
             break;
           }
+        }
+      }
+
+      // Constructive dual-parent harmonic convergence guard:
+      // e.g. C4 (h=3 -> G5) + G4 (h=2 -> G5), or C4 (h=4 -> C6) + F4 (h=3 -> C6).
+      if (!isUpperOvertoneGhost && overtoneParentCount >= 2 && cand.midi >= 74) {
+        if (cand.amplitude < overtoneParentAmpSum * 0.65) {
+          isUpperOvertoneGhost = true;
         }
       }
     }
@@ -664,11 +863,294 @@ export function detectPolyphonicPitches(
         cents: cand.cents,
         confidence: cand.confidence,
         amplitude: cand.amplitude,
+        ...(cand.rawAmplitude !== undefined ? { rawAmplitude: cand.rawAmplitude } : {}),
+        ...(cand.localOnsetRatio !== undefined ? { localOnsetRatio: cand.localOnsetRatio } : {}),
       });
     }
   }
 
   return pruned;
+}
+
+export interface MultiResolutionInput {
+  samples2048: Float32Array;
+  samples4096: Float32Array;
+  samples16384: Float32Array;
+  sampleRate: number;
+}
+
+export interface MultiResolutionResult {
+  detected: DetectedPitch[];
+  fastSpec: Float32Array;
+  midSpec: Float32Array;
+  bassSpec: Float32Array;
+  fastFlux: number;
+}
+
+/**
+ * Breaks the single-window Gabor time-frequency trade-off by fusing three STFT resolutions:
+ * - 2048 samples (~42.7 ms): crisp attack transients, NoteOffs, and treble G#4–C8 (MIDI 68..108)
+ * - 4096 samples (~85.3 ms): tight mid-register tracking G#3–G4 (MIDI 56..67)
+ * - 16384 samples (~341.3 ms): high-resolution bass A0–G3 (MIDI 21..55), gated by 4096 live energy
+ *   so released bass keys stop within ~55 ms instead of ringing across a stale 341 ms window.
+ */
+export function detectMultiResolutionPitches(
+  input: MultiResolutionInput,
+  options: PolyphonicOptions & {
+    prevFastSpec?: Float32Array | null;
+    prevMidSpec?: Float32Array | null;
+    prevBassSpec?: Float32Array | null;
+    bassNoiseProfile?: Float32Array | null;
+  } = {}
+): MultiResolutionResult {
+  const { samples2048, samples4096, samples16384, sampleRate } = input;
+  const minMidi = options.minMidi ?? 24;
+  const maxMidi = options.maxMidi ?? 105;
+
+  const fastSpec = computeMagnitudeSpectrum(samples2048);
+  const midSpec = computeMagnitudeSpectrum(samples4096);
+  const bassSpec = computeMagnitudeSpectrum(samples16384);
+
+  const fastBinHz = sampleRate / (fastSpec.length * 2);
+  const midBinHz = sampleRate / (midSpec.length * 2);
+  const bassBinHz = sampleRate / (bassSpec.length * 2);
+
+  const fastFlux = computeSpectralFlux(
+    fastSpec,
+    options.prevFastSpec ?? null,
+    Math.min(fastSpec.length, Math.ceil(5000 / fastBinHz))
+  );
+
+  const merged: DetectedPitch[] = [];
+
+  // Instantaneous 42.7ms/85.3ms envelope sensor for ANY pitch (A0..C8):
+  // Requires fundamental presence in midSpec/fastSpec for notes >= G2 (98 Hz) so a subsequent
+  // chord's shared overtone (e.g. G4's 2nd harmonic at 784 Hz = C4's 3rd harmonic!) never keeps
+  // a released C4 falsely alive!
+  const measureFastVoiceEnergy = (
+    fSpec: Float32Array,
+    mSpec: Float32Array,
+    f0: number,
+    midi: number
+  ): number => {
+    const midF0Bin = f0 / midBinHz;
+    const fastF0Bin = f0 / fastBinHz;
+    const fundPeak =
+      midi >= 55 && fastF0Bin >= 4
+        ? sampleBinPeak(fSpec, fastF0Bin, Math.max(1.2, fastF0Bin * 0.035)).peak
+        : midF0Bin >= 3
+          ? sampleBinPeak(mSpec, midF0Bin, Math.max(1.2, midF0Bin * 0.035)).peak
+          : sampleBinPeak(fSpec, (f0 * 2) / fastBinHz, 1.5).peak;
+
+    // If fundamental has already stopped vibrating for notes >= G2 (MIDI 43), return 0 immediately
+    if (midi >= 43 && fundPeak < 1e-4) {
+      return 0;
+    }
+
+    const h2Bin = (f0 * 2) / fastBinHz;
+    const h2Peak =
+      h2Bin >= 2 && h2Bin < fSpec.length - 2
+        ? sampleBinPeak(fSpec, h2Bin, Math.max(1.2, h2Bin * 0.035)).peak
+        : 0;
+
+    // Cap h2 contribution relative to live fundamental so shared upper chord harmonics can't spoof energy
+    const safeH2 = midi >= 43 ? Math.min(h2Peak, fundPeak * 1.6) : h2Peak;
+    return fundPeak + safeH2 * 0.55;
+  };
+
+  // 1. Bass & Low-Mid band: MIDI 21..63 (A0..D#4) from 16384 STFT (2.93 Hz/bin),
+  //    with temporal gating, rawAmplitude, and localOnsetRatio driven by the 42.7ms 2048 window!
+  const cleanedMidSpec = new Float32Array(midSpec);
+  const cleanedFastSpec = new Float32Array(fastSpec);
+
+  const cancelDetectedFromSpectrum = (
+    spec: Float32Array,
+    specBinHz: number,
+    note: DetectedPitch
+  ) => {
+    const f0 = note.frequency;
+    const maxB = estimateMaxPianoInharmonicity(note.midi);
+    const rootSpecPeak = sampleBinPeak(
+      spec,
+      f0 / specBinHz,
+      Math.max(1.5, (f0 / specBinHz) * 0.03)
+    ).peak;
+
+    for (let h = 1; h <= 8; h++) {
+      const fh = h * f0 * Math.sqrt(1 + maxB * 0.5 * h * h);
+      const targetBin = fh / specBinHz;
+      if (targetBin >= spec.length - 2) break;
+      const searchTol = Math.max(1.5, targetBin * (0.025 + 0.002 * h));
+      const { peak, peakBin } = sampleBinPeak(spec, targetBin, searchTol);
+      if (peak <= 0) continue;
+
+      let sub: number;
+      if (h === 1) {
+        sub = peak * 0.98;
+      } else if (h === 2) {
+        sub = Math.min(peak, Math.max(rootSpecPeak * 0.92, (note.rawAmplitude ?? 0) * 0.65)) * 0.95;
+      } else if (h === 3) {
+        // Preserve genuine played 12ths (e.g. A2 + E4 or C3 + G4) whose own 3rd harmonic (9*f0) is active!
+        const h9Bin = (f0 * 9) / specBinHz;
+        const h9Peak =
+          h9Bin < spec.length - 2
+            ? sampleBinPeak(spec, h9Bin, Math.max(1.5, h9Bin * 0.04)).peak
+            : 0;
+        const looksLikeRealTwelfth = peak > rootSpecPeak * 0.85 && h9Peak > rootSpecPeak * 0.08;
+        sub = looksLikeRealTwelfth
+          ? Math.min(peak, rootSpecPeak * 0.45) * 0.92
+          : Math.min(peak, Math.max(rootSpecPeak * 0.95, peak * 0.95)) * 0.96;
+      } else {
+        sub = Math.min(peak, Math.max(rootSpecPeak * 0.95, peak * 0.94)) * 0.96;
+      }
+
+      const radius = Math.max(2, Math.ceil(targetBin * 0.032));
+      const lo = Math.max(0, peakBin - radius);
+      const hi = Math.min(spec.length - 1, peakBin + radius);
+      for (let b = lo; b <= hi; b++) {
+        const t = Math.abs(b - peakBin) / (radius + 0.5);
+        const shape = t >= 1 ? 0 : 0.5 * (1 + Math.cos(Math.PI * t));
+        spec[b] = Math.max(0, spec[b] - sub * shape);
+      }
+    }
+  };
+
+  if (minMidi <= 63) {
+    const bassCandidates = detectPolyphonicPitches(bassSpec, sampleRate, bassSpec.length * 2, {
+      ...options,
+      minMidi,
+      maxMidi: Math.min(maxMidi, 63),
+      maxNotes: 4,
+      noiseProfile: options.bassNoiseProfile ?? options.noiseProfile ?? null,
+      prevMagnitudes: options.prevBassSpec ?? null,
+    });
+
+    for (const b of bassCandidates) {
+      const fastLiveEnergy = measureFastVoiceEnergy(fastSpec, midSpec, b.frequency, b.midi);
+      const bassH2Bin = (b.frequency * 2) / bassBinHz;
+      const bassWindowEnergy =
+        (b.rawAmplitude ?? sampleBinPeak(bassSpec, b.frequency / bassBinHz, 2).peak) +
+        sampleBinPeak(bassSpec, bassH2Bin, Math.max(2, bassH2Bin * 0.03)).peak * 0.55;
+
+      // Gate stale 341ms bass tails using instantaneous 42.7ms/85.3ms fundamental energy
+      if (bassWindowEnergy <= 0 || fastLiveEnergy >= bassWindowEnergy * 0.24) {
+        const prevFastEnergy =
+          options.prevFastSpec && options.prevMidSpec
+            ? measureFastVoiceEnergy(options.prevFastSpec, options.prevMidSpec, b.frequency, b.midi)
+            : undefined;
+        const fastOnsetRatio =
+          prevFastEnergy !== undefined
+            ? fastLiveEnergy / Math.max(prevFastEnergy, 1e-4)
+            : b.localOnsetRatio;
+
+        const enriched: DetectedPitch = {
+          ...b,
+          rawAmplitude: fastLiveEnergy,
+          ...(fastOnsetRatio !== undefined ? { localOnsetRatio: fastOnsetRatio } : {}),
+        };
+        merged.push(enriched);
+        cancelDetectedFromSpectrum(cleanedMidSpec, midBinHz, b);
+        cancelDetectedFromSpectrum(cleanedFastSpec, fastBinHz, b);
+      }
+    }
+  }
+
+  // 2. Upper-Mid band: MIDI 64..75 (E4..D#5) from 4096 STFT (~85 ms window), with 42.7ms fast envelope
+  if (maxMidi >= 64 && minMidi <= 75) {
+    const midCandidates = detectPolyphonicPitches(cleanedMidSpec, sampleRate, midSpec.length * 2, {
+      ...options,
+      minMidi: Math.max(minMidi, 64),
+      maxMidi: Math.min(maxMidi, 75),
+      maxNotes: 4,
+      noiseProfile: null,
+      prevMagnitudes: options.prevMidSpec ?? null,
+    });
+    for (const m of midCandidates) {
+      const fastLiveEnergy = measureFastVoiceEnergy(fastSpec, midSpec, m.frequency, m.midi);
+      const prevFastEnergy =
+        options.prevFastSpec && options.prevMidSpec
+          ? measureFastVoiceEnergy(options.prevFastSpec, options.prevMidSpec, m.frequency, m.midi)
+          : undefined;
+      const fastOnsetRatio =
+        prevFastEnergy !== undefined
+          ? fastLiveEnergy / Math.max(prevFastEnergy, 1e-4)
+          : m.localOnsetRatio;
+
+      merged.push({
+        ...m,
+        rawAmplitude: fastLiveEnergy,
+        ...(fastOnsetRatio !== undefined ? { localOnsetRatio: fastOnsetRatio } : {}),
+      });
+      cancelDetectedFromSpectrum(cleanedFastSpec, fastBinHz, m);
+    }
+  }
+
+  // 3. Treble band: MIDI 76..108 (E5..C8) from 2048 STFT (~42.7 ms window)
+  if (maxMidi >= 76) {
+    const trebleCandidates = detectPolyphonicPitches(cleanedFastSpec, sampleRate, fastSpec.length * 2, {
+      ...options,
+      minMidi: Math.max(minMidi, 76),
+      maxMidi,
+      maxNotes: 4,
+      noiseProfile: null,
+      prevMagnitudes: options.prevFastSpec ?? null,
+    });
+    for (const t of trebleCandidates) {
+      const fastLiveEnergy = measureFastVoiceEnergy(fastSpec, midSpec, t.frequency, t.midi);
+      merged.push({
+        ...t,
+        rawAmplitude: fastLiveEnergy,
+      });
+    }
+  }
+
+  // Cross-band harmonic ladder pruning (so bass notes in 16k prune their upper harmonics in 4k/2k)
+  merged.sort((a, b) => a.midi - b.midi);
+  const expectedSet = options.expectedMidis ? new Set(options.expectedMidis) : null;
+  const finalPitches: DetectedPitch[] = [];
+
+  for (const cand of merged) {
+    if (finalPitches.some((p) => p.midi === cand.midi)) continue;
+    const isExpected = expectedSet?.has(cand.midi) ?? false;
+    let isCrossBandGhost = false;
+
+    if (!isExpected) {
+      const hasStrongIndependentStrike = (cand.localOnsetRatio ?? 0) >= 2.15;
+      if (!hasStrongIndependentStrike) {
+        for (const lower of finalPitches) {
+          const interval = cand.midi - lower.midi;
+          if (ALL_OVERTONE_SEMITONES.has(interval)) {
+            const lowerRaw = lower.rawAmplitude ?? lower.amplitude;
+            const candRaw = cand.rawAmplitude ?? cand.amplitude;
+            const ratioLimit = interval === 12 ? 0.85 : interval === 19 ? 0.72 : 0.96;
+            if (candRaw < lowerRaw * ratioLimit) {
+              isCrossBandGhost = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    if (!isCrossBandGhost) {
+      finalPitches.push(cand);
+    }
+  }
+
+  const maxTotal = options.maxNotes ?? 6;
+  if (finalPitches.length > maxTotal) {
+    finalPitches.sort((a, b) => b.confidence - a.confidence);
+    finalPitches.length = maxTotal;
+    finalPitches.sort((a, b) => a.midi - b.midi);
+  }
+
+  return {
+    detected: finalPitches,
+    fastSpec,
+    midSpec,
+    bassSpec,
+    fastFlux,
+  };
 }
 
 export interface TrackedNoteEvent {
@@ -677,31 +1159,48 @@ export interface TrackedNoteEvent {
   cents: number;
   confidence: number;
   velocity: number;
+  /** Acoustic onset timestamp (ms), back-dated to initial transient start for tight rhythm recording */
+  onsetTimestampMs?: number;
 }
 
 export interface PitchTrackerFrameContext {
   hasOnset?: boolean;
   expectedMidis?: number[];
+  /** Deterministic audio/monotonic timestamp in ms */
+  timestampMs?: number;
+  /** Elapsed ms since previous frame (normalizes behavior across 30Hz, 60Hz, 120Hz, and 10.7ms AudioWorklet hops) */
+  dtMs?: number;
 }
 
 interface TrackerSlot {
   active: boolean;
   presentStreak: number;
   absentStreak: number;
+  activeAgeUnits: number;
   lastCents: number;
   lastConfidence: number;
   lastAmplitude: number;
   peakAmplitude: number;
+  peakRawAmplitude: number;
+  valleyAmplitude: number;
+  valleyRawAmplitude: number;
+  reStrikeArmedTtl: number;
+  hadLocalOnset: boolean;
+  firstSeenTimestampMs?: number;
 }
 
 interface RecentFundamental {
   amplitude: number;
+  rawAmplitude: number;
   ttlFrames: number;
 }
 
+const RECENT_FUNDAMENTAL_TTL_FRAMES = 38; // ~630ms sustain/reverb tail memory
+
 /**
  * Debounces raw per-frame pitch detections into stable NoteOn / NoteOff events
- * with decay-tail harmonic ghost suppression.
+ * with per-note onset gating, absolute-energy decay-tail harmonic suppression,
+ * and active-neighbor semitone bleed rejection.
  */
 export class PitchTracker {
   private slots = new Map<number, TrackerSlot>();
@@ -716,19 +1215,31 @@ export class PitchTracker {
 
   private isDecayHarmonicGhost(
     candidate: DetectedPitch,
+    slotHadLocalOnset: boolean,
     context?: PitchTrackerFrameContext
   ): boolean {
     if (!context) return false;
-    // Allow freshly struck notes or explicitly expected notes
-    if (context.hasOnset) return false;
     if (context.expectedMidis?.includes(candidate.midi)) return false;
+
+    // When per-note local onset energy is available, require an actual energy jump at THIS
+    // note's own frequency (so striking a bass note F2 does not unmask a ringing G5 overtone!).
+    // Fall back to global context.hasOnset when localOnsetRatio is omitted (e.g. unit tests).
+    const hasFreshStrike =
+      candidate.localOnsetRatio !== undefined
+        ? slotHadLocalOnset || candidate.localOnsetRatio >= 1.65
+        : Boolean(context.hasOnset);
+    if (hasFreshStrike) return false;
+
+    const candRaw = candidate.rawAmplitude;
 
     // Check against currently active notes
     for (const [baseMidi, slot] of this.slots) {
       if (!slot.active || baseMidi >= candidate.midi) continue;
       const interval = candidate.midi - baseMidi;
       if (DECAY_HARMONIC_SEMITONES.has(interval)) {
-        if (candidate.amplitude < slot.peakAmplitude * 0.62) {
+        if (candRaw !== undefined && slot.peakRawAmplitude > 0) {
+          if (candRaw < slot.peakRawAmplitude * 0.72) return true;
+        } else if (candidate.amplitude < slot.peakAmplitude * 0.62) {
           return true;
         }
       }
@@ -739,7 +1250,50 @@ export class PitchTracker {
       if (baseMidi >= candidate.midi) continue;
       const interval = candidate.midi - baseMidi;
       if (DECAY_HARMONIC_SEMITONES.has(interval)) {
-        if (candidate.amplitude < recent.amplitude * 0.62) {
+        if (candRaw !== undefined && recent.rawAmplitude > 0) {
+          if (candRaw < recent.rawAmplitude * 0.72) return true;
+        } else if (candidate.amplitude < recent.amplitude * 0.62) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  private isSemitoneBleedGhost(
+    candidate: DetectedPitch,
+    slotHadLocalOnset: boolean,
+    context?: PitchTrackerFrameContext
+  ): boolean {
+    if (!context) return false;
+    if (context.expectedMidis?.includes(candidate.midi)) return false;
+
+    const hasStrongLocalStrike =
+      candidate.localOnsetRatio !== undefined
+        ? slotHadLocalOnset || candidate.localOnsetRatio >= 1.85
+        : false;
+    if (hasStrongLocalStrike) return false;
+
+    const candRaw = candidate.rawAmplitude;
+
+    for (const offset of [-1, 1]) {
+      const neighborMidi = candidate.midi + offset;
+      const activeNeighbor = this.slots.get(neighborMidi);
+      if (activeNeighbor?.active) {
+        if (candRaw !== undefined && activeNeighbor.peakRawAmplitude > 0) {
+          if (candRaw < activeNeighbor.peakRawAmplitude * 0.62) return true;
+        } else if (candidate.amplitude < activeNeighbor.peakAmplitude * 0.56) {
+          return true;
+        }
+      }
+
+      const recentNeighbor = this.recentFundamentals.get(neighborMidi);
+      // Only guard recent semitone neighbors for ~220ms after release (spectral transition bleed)
+      if (recentNeighbor && recentNeighbor.ttlFrames >= RECENT_FUNDAMENTAL_TTL_FRAMES - 14) {
+        if (candRaw !== undefined && recentNeighbor.rawAmplitude > 0) {
+          if (candRaw < recentNeighbor.rawAmplitude * 0.52) return true;
+        } else if (candidate.amplitude < recentNeighbor.amplitude * 0.48) {
           return true;
         }
       }
@@ -758,23 +1312,36 @@ export class PitchTracker {
       seen.set(d.midi, d);
     }
 
+    const stepUnits =
+      context?.dtMs !== undefined && Number.isFinite(context.dtMs) && context.dtMs > 0
+        ? Math.max(0.25, Math.min(4.0, context.dtMs / 16.6667))
+        : 1;
+
     // Decay TTL on recently released fundamentals
     for (const [midi, rec] of this.recentFundamentals) {
-      rec.ttlFrames--;
+      rec.ttlFrames -= stepUnits;
       if (rec.ttlFrames <= 0) {
         this.recentFundamentals.delete(midi);
       }
     }
 
-    // Retroactive pre-attack harmonic cancellation:
-    // If a lower fundamental arrives in this frame, cancel any not-yet-active pending slot
-    // sitting on its harmonic partials (+12, +19, +24, +28) so 20-60ms pre-attack blips never fire.
-    for (const [lowMidi] of seen) {
+    // Retroactive pre-attack harmonic & semitone cancellation:
+    // If a stronger fundamental arrives in this frame, cancel any not-yet-active pending slot
+    // sitting on its harmonic partials (+12..+36) or ±1 semitone skirts so 20-60ms attack blips never fire.
+    for (const [lowMidi, lowDet] of seen) {
       for (const offset of DECAY_HARMONIC_SEMITONES) {
         const harmMidi = lowMidi + offset;
         if (context?.expectedMidis?.includes(harmMidi)) continue;
         const pending = this.slots.get(harmMidi);
         if (pending && !pending.active && !seen.has(harmMidi)) {
+          pending.presentStreak = 0;
+        }
+      }
+      for (const semiOffset of [-1, 1]) {
+        const adjMidi = lowMidi + semiOffset;
+        if (context?.expectedMidis?.includes(adjMidi)) continue;
+        const pending = this.slots.get(adjMidi);
+        if (pending && !pending.active && pending.peakAmplitude < lowDet.amplitude * 0.72) {
           pending.presentStreak = 0;
         }
       }
@@ -784,9 +1351,23 @@ export class PitchTracker {
     for (const [midi, d] of seen) {
       let slot = this.slots.get(midi);
       const isAlreadyActive = slot?.active ?? false;
+      const isExpected = context?.expectedMidis?.includes(midi) ?? false;
 
-      // Suppress ringing decay-tail harmonic ghosts that weren't active before
-      if (!isAlreadyActive && this.isDecayHarmonicGhost(d, context)) {
+      // Reject ultra-low-confidence floor sparkles in unguided live mic mode
+      if (!isAlreadyActive && context && !isExpected && d.confidence < 0.30) {
+        continue;
+      }
+
+      const prevLocalOnset = slot?.hadLocalOnset ?? false;
+      const thisFrameLocalOnset =
+        d.localOnsetRatio !== undefined ? d.localOnsetRatio >= 1.65 : false;
+
+      // Suppress ringing decay-tail harmonic ghosts and adjacent-semitone skirt leaks
+      if (
+        !isAlreadyActive &&
+        (this.isDecayHarmonicGhost(d, prevLocalOnset, context) ||
+          this.isSemitoneBleedGhost(d, prevLocalOnset, context))
+      ) {
         continue;
       }
 
@@ -795,41 +1376,132 @@ export class PitchTracker {
           active: false,
           presentStreak: 0,
           absentStreak: 0,
+          activeAgeUnits: 0,
           lastCents: d.cents,
           lastConfidence: d.confidence,
           lastAmplitude: d.amplitude,
           peakAmplitude: d.amplitude,
+          peakRawAmplitude: d.rawAmplitude ?? 0,
+          valleyAmplitude: d.amplitude,
+          valleyRawAmplitude: d.rawAmplitude ?? d.amplitude,
+          reStrikeArmedTtl: 0,
+          hadLocalOnset: thisFrameLocalOnset,
+          firstSeenTimestampMs: context?.timestampMs,
         };
         this.slots.set(midi, slot);
       }
 
-      slot.presentStreak++;
+      if (slot.presentStreak === 0) {
+        slot.firstSeenTimestampMs = context?.timestampMs;
+      }
+
+      // Per-note Re-Strike Detection (supports 1- to 3-hop Hann-window attack climbs):
+      // Step A: Arm re-strike when an active key has decayed into a valley and receives an onset spark.
+      // Step B: Fire noteoff + noteon once the new strike's amplitude climbs clearly above the valley.
+      if (slot.active && slot.activeAgeUnits >= 4.0) {
+        const curRaw = d.rawAmplitude;
+        const hadValley =
+          curRaw !== undefined && slot.peakRawAmplitude > 0
+            ? slot.valleyRawAmplitude <= slot.peakRawAmplitude * 0.78
+            : slot.valleyAmplitude <= slot.peakAmplitude * 0.78;
+
+        // Require energy jump at THIS note's own frequency when localOnsetRatio is available,
+        // so striking OTHER keys (global hasOnset) never falsely re-triggers a decaying note!
+        const onsetSpark =
+          d.localOnsetRatio !== undefined
+            ? d.localOnsetRatio >= 1.55
+            : Boolean(context?.hasOnset);
+
+        if (hadValley && onsetSpark) {
+          slot.reStrikeArmedTtl = 3.2;
+        }
+
+        if (slot.reStrikeArmedTtl > 0) {
+          const climbedAboveValley =
+            curRaw !== undefined && slot.peakRawAmplitude > 0
+              ? curRaw >= Math.max(slot.valleyRawAmplitude * 1.55, slot.peakRawAmplitude * 0.35)
+              : d.amplitude >= Math.max(0.28, slot.valleyAmplitude * 1.55);
+
+          if (climbedAboveValley) {
+            events.push({
+              type: 'noteoff',
+              midi,
+              cents: slot.lastCents,
+              confidence: slot.lastConfidence,
+              velocity: 0,
+            });
+            const strikeVel = Math.max(0.35, Math.min(1, d.amplitude));
+            slot.activeAgeUnits = 0;
+            slot.reStrikeArmedTtl = 0;
+            slot.peakAmplitude = d.amplitude;
+            slot.peakRawAmplitude = d.rawAmplitude ?? 0;
+            slot.valleyAmplitude = d.amplitude;
+            slot.valleyRawAmplitude = d.rawAmplitude ?? d.amplitude;
+            slot.firstSeenTimestampMs = context?.timestampMs;
+            events.push({
+              type: 'noteon',
+              midi,
+              cents: d.cents,
+              confidence: d.confidence,
+              velocity: strikeVel,
+              ...(context?.timestampMs !== undefined
+                ? { onsetTimestampMs: context.timestampMs }
+                : {}),
+            });
+            continue;
+          }
+          slot.reStrikeArmedTtl = Math.max(0, slot.reStrikeArmedTtl - stepUnits);
+        }
+      }
+
+      slot.presentStreak += stepUnits;
       slot.absentStreak = 0;
+      if (slot.active) {
+        slot.activeAgeUnits += stepUnits;
+        if (slot.activeAgeUnits >= 2.0) {
+          slot.valleyAmplitude = Math.min(slot.valleyAmplitude, d.amplitude);
+          if (d.rawAmplitude !== undefined) {
+            slot.valleyRawAmplitude = Math.min(slot.valleyRawAmplitude, d.rawAmplitude);
+          }
+        }
+      }
       slot.lastCents = d.cents;
       slot.lastConfidence = d.confidence;
       slot.lastAmplitude = d.amplitude;
       slot.peakAmplitude = Math.max(slot.peakAmplitude, d.amplitude);
+      if (d.rawAmplitude !== undefined) {
+        slot.peakRawAmplitude = Math.max(slot.peakRawAmplitude, d.rawAmplitude);
+      }
+      if (thisFrameLocalOnset) {
+        slot.hadLocalOnset = true;
+      }
 
       // Adaptive onset debounce:
       // - Expected high-confidence notes: 1 frame faster during Wait Mode
-      // - Quiet or high-register (C5+/E5+) unguided notes: +2 frames (~83ms) so 20-60ms pre-attack
-      //   overtone spikes (e.g. A#5 before D#4, B5 before E4, D6 before G4) settle before firing.
-      const isExpected = context?.expectedMidis?.includes(midi) ?? false;
+      // - Weak floor-level / low-confidence unguided notes: +3 frames (~100ms) to filter transient blips
+      // - Moderate-quiet or high-register (D5+) unguided notes: +2 frames (~83ms) so attack overtones settle
       let requiredOnset = this.onsetFrames;
       if (isExpected && d.confidence >= 0.82 && this.onsetFrames > 2) {
         requiredOnset = this.onsetFrames - 1;
-      } else if (context && !isExpected && (d.amplitude < 0.42 || midi >= 76)) {
+      } else if (context && !isExpected && (d.amplitude < 0.38 || d.confidence < 0.45)) {
+        requiredOnset = this.onsetFrames + 3;
+      } else if (context && !isExpected && (d.amplitude < 0.46 || midi >= 74)) {
         requiredOnset = this.onsetFrames + 2;
       }
 
       if (!slot.active && slot.presentStreak >= requiredOnset) {
         slot.active = true;
+        slot.activeAgeUnits = 0;
+        slot.valleyAmplitude = d.amplitude;
+        slot.valleyRawAmplitude = d.rawAmplitude ?? d.amplitude;
+        const onsetTs = slot.firstSeenTimestampMs ?? context?.timestampMs;
         events.push({
           type: 'noteon',
           midi,
           cents: d.cents,
           confidence: d.confidence,
           velocity: Math.max(0.35, Math.min(1, d.amplitude)),
+          ...(onsetTs !== undefined ? { onsetTimestampMs: onsetTs } : {}),
         });
       }
     }
@@ -838,12 +1510,18 @@ export class PitchTracker {
     for (const [midi, slot] of this.slots) {
       if (seen.has(midi)) continue;
       slot.presentStreak = 0;
-      slot.absentStreak++;
+      slot.absentStreak += stepUnits;
+      if (slot.active) {
+        slot.activeAgeUnits += stepUnits;
+        slot.valleyAmplitude = 0;
+        slot.valleyRawAmplitude = 0;
+      }
       if (slot.active && slot.absentStreak >= this.releaseFrames) {
         slot.active = false;
         this.recentFundamentals.set(midi, {
           amplitude: slot.peakAmplitude,
-          ttlFrames: 25, // ~400ms reverb/sustain-tail memory
+          rawAmplitude: slot.peakRawAmplitude,
+          ttlFrames: RECENT_FUNDAMENTAL_TTL_FRAMES,
         });
         events.push({
           type: 'noteoff',

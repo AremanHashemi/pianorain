@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { ChevronDown, ChevronUp, Keyboard } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Keyboard } from 'lucide-react';
 import { pianoSynth } from '../audio/pianoSynth';
 import { getKeyLayout, midiToNoteName, midiToPitchClass } from '../music/notes';
 import { MIDI_TO_COMPUTER_KEY, usePiano } from '../store/PianoContext';
@@ -32,6 +32,9 @@ export const PianoKeyboard: React.FC = () => {
     activeKeyRangeLabel,
     minMidi,
     maxMidi,
+    isMobilePortraitWindow,
+    mobileOctaveStart,
+    setMobileOctaveStart,
     activeNotes,
     activeMidiList,
     keyHints,
@@ -104,6 +107,9 @@ export const PianoKeyboard: React.FC = () => {
     }
 
     activePointersRef.current.set(e.pointerId, midi);
+    if (e.pointerType === 'touch' && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(6);
+    }
     triggerNoteOn(midi, computePointerVelocity(e, rotatedStage), 'pointer');
   };
 
@@ -187,11 +193,13 @@ export const PianoKeyboard: React.FC = () => {
     ? 'h-[26%] min-h-[76px] max-h-[108px]'
     : isCompactLandscape
       ? 'h-[26dvh] min-h-[76px] max-h-[104px]'
-      : 'h-36 sm:h-40';
+      : isMobilePortraitWindow
+        ? 'h-44'
+        : 'h-36 sm:h-40';
 
   return (
     <div
-      className={`relative flex w-full shrink-0 flex-col select-none touch-none bg-[#080a0f] shadow-[0_-6px_28px_rgba(0,0,0,0.6)] ${keyboardHeightClass} ${!rotatedStage ? 'safe-bottom' : ''
+      className={`relative flex w-full shrink-0 flex-col select-none touch-none bg-[#080a0f] shadow-[0_-6px_28px_rgba(0,0,0,0.6)] ${keyboardHeightClass} ${isMobileRotated ? 'safe-bottom-play' : 'safe-bottom'
         }`}
       onPointerMove={handleContainerPointerMove}
       onPointerUp={handlePointerEnd}
@@ -202,6 +210,53 @@ export const PianoKeyboard: React.FC = () => {
       role="region"
       aria-label="Interactive Piano Keyboard"
     >
+      {/* GarageBand-style Playable Octave Mini-Map Rail (mobile portrait only) */}
+      {isMobilePortraitWindow && (
+        <div
+          data-testid="mobile-octave-rail"
+          className="flex h-8 shrink-0 items-center justify-between gap-2 border-t border-white/[0.08] bg-[#0c1019] px-2 text-[10px]"
+        >
+          <button
+            type="button"
+            aria-label="Shift keyboard down one octave"
+            disabled={mobileOctaveStart <= 36}
+            onClick={() => setMobileOctaveStart(mobileOctaveStart - 12)}
+            className="flex h-6 min-w-9 items-center justify-center rounded-md border border-white/[0.1] bg-white/[0.04] text-slate-300 disabled:opacity-35"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+
+          <div
+            className="relative flex h-5 flex-1 cursor-pointer items-center rounded-md bg-slate-800/80 px-0.5"
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+              const octSteps = [36, 48, 60, 72];
+              const idx = Math.min(octSteps.length - 1, Math.floor(ratio * octSteps.length));
+              setMobileOctaveStart(octSteps[idx]);
+            }}
+            title="Tap to slide playable 2-octave window"
+          >
+            <div
+              className="h-3.5 w-[40%] rounded bg-emerald-400/30 ring-1 ring-emerald-400 transition-all duration-150"
+              style={{ marginLeft: `${((mobileOctaveStart - 36) / 36) * 60}%` }}
+            />
+            <span className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-[10px] font-bold text-slate-100">
+              {activeKeyRangeLabel}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            aria-label="Shift keyboard up one octave"
+            disabled={mobileOctaveStart >= 72}
+            onClick={() => setMobileOctaveStart(mobileOctaveStart + 12)}
+            className="flex h-6 min-w-9 items-center justify-center rounded-md border border-white/[0.1] bg-white/[0.04] text-slate-300 disabled:opacity-35"
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
       {/* Floating Sustain Pedal toggle on non-waterfall modes (hold Space or MIDI CC64 anytime) */}
       {showSustainTab && (
         <button
@@ -283,7 +338,7 @@ export const PianoKeyboard: React.FC = () => {
                 left: `${key.x * 100}%`,
                 width: `${key.width * 100}%`,
               }}
-              className={`absolute top-0 bottom-0 flex touch-none flex-col items-center justify-end rounded-b-md border-r border-slate-400/70 transition-colors duration-75 ${isMobileRotated ? 'pb-1' : 'pb-1.5'} ${bgClass} ${hint?.waiting ? 'ring-2 ring-inset ring-amber-400' : ''
+              className={`absolute top-0 bottom-0 flex touch-none flex-col items-center justify-end rounded-b-md border-r border-slate-400/70 transition-all duration-75 ${isMobileRotated ? 'pb-1' : 'pb-1.5'} ${bgClass} ${active ? 'piano-key-pressed' : ''} ${hint?.waiting ? 'ring-2 ring-inset ring-amber-400' : ''
                 }`}
             >
               {/* Scale dot */}
@@ -368,7 +423,7 @@ export const PianoKeyboard: React.FC = () => {
                 left: `${key.x * 100}%`,
                 width: `${key.width * 100}%`,
               }}
-              className={`absolute top-0 z-10 flex touch-none flex-col items-center justify-end rounded-b-md border-x border-b border-slate-950 shadow-[0_5px_10px_rgba(0,0,0,0.65)] transition-colors duration-75 ${isMobileRotated ? 'h-[58%] pb-1' : 'h-[62%] pb-1.5'} ${bgClass} ${hint?.waiting ? 'ring-2 ring-amber-300' : ''
+              className={`absolute top-0 z-10 flex touch-none flex-col items-center justify-end rounded-b-md border-x border-b border-slate-950 shadow-[0_5px_10px_rgba(0,0,0,0.65)] transition-all duration-75 ${isMobileRotated ? 'h-[58%] pb-1' : 'h-[62%] pb-1.5'} ${bgClass} ${active ? 'piano-key-pressed shadow-[0_2px_4px_rgba(0,0,0,0.85)]' : ''} ${hint?.waiting ? 'ring-2 ring-amber-300' : ''
                 }`}
             >
               {hint?.scaleDot && !hint.finger && (

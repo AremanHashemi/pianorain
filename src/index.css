@@ -107,6 +107,10 @@ input[type="range"] {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+.safe-bottom-play {
+  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+}
+
 .safe-x {
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
@@ -125,4 +129,57 @@ input[type="range"] {
   background-color: var(--studio-bg);
   padding-left: env(safe-area-inset-top, 0px);
   padding-right: env(safe-area-inset-bottom, 0px);
+  padding-bottom: max(4px, env(safe-area-inset-left, 0px));
+}
+
+/* Tactile 3D piano key press feel */
+.piano-key-pressed {
+  transform: translateY(1.5px);
+}
+
+/* Daylight Ivory Conservatory light theme (glare-free for sunlit music stands) */
+html.theme-daylight {
+  color-scheme: light;
+}
+html.theme-daylight body {
+  background-color: #f6f3ec;
+  color: #1c1b19;
+}
+html.theme-daylight .bg-\[\#080a0f\],
+html.theme-daylight .bg-\[\#090c13\],
+html.theme-daylight .bg-\[\#090c12\],
+html.theme-daylight .bg-\[\#0b0e14\],
+html.theme-daylight .bg-\[\#0a0d14\]\/90,
+html.theme-daylight .bg-\[\#0a0d14\]\/75 {
+  background-color: #f4f0e7 !important;
+  color: #1c1b19;
+}
+html.theme-daylight .bg-\[\#0c0f17\],
+html.theme-daylight .bg-\[\#0c0f17\]\/95,
+html.theme-daylight .bg-\[\#0e121c\],
+html.theme-daylight .bg-\[\#101521\],
+html.theme-daylight .bg-\[\#121622\],
+html.theme-daylight .bg-\[\#131823\],
+html.theme-daylight .bg-\[\#131826\],
+html.theme-daylight .bg-\[\#141a27\]\/70,
+html.theme-daylight .bg-\[\#0d111a\] {
+  background-color: #fffdf9 !important;
+  color: #1c1b19;
+}
+html.theme-daylight .text-white,
+html.theme-daylight .text-slate-100,
+html.theme-daylight .text-slate-200 {
+  color: #1c1917 !important;
+}
+html.theme-daylight .text-slate-300,
+html.theme-daylight .text-slate-400 {
+  color: #57534e !important;
+}
+html.theme-daylight .border-slate-800,
+html.theme-daylight .border-slate-700,
+html.theme-daylight .border-white\/\[0\.07\],
+html.theme-daylight .border-white\/\[0\.08\],
+html.theme-daylight .border-white\/\[0\.09\],
+html.theme-daylight .border-white\/\[0\.1\] {
+  border-color: rgba(28, 25, 23, 0.12) !important;
 }

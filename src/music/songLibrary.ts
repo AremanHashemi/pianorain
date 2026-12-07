@@ -3,6 +3,7 @@ import type { SongData, SongDifficulty, SongGenre, SongNote } from './midiParser
 import { CLASSIC_PIANO_SONGS } from './classicSongs';
 import { CINEMATIC_PIANO_SONGS } from './cinematicSongs';
 import { VIDEO_GAME_PIANO_SONGS } from './videoGameSongs';
+import { POP_PIANO_SONGS } from './popSongs';
 
 interface CompactNote {
   note: string;
@@ -453,6 +454,178 @@ const CORE_SONGS: SongData[] = [
         ...chorus8(0.84),
         verse4(0.74, false),
         holdBar(['A4', 'C#5', 'E5'], ['A2', 'E3', 'A3'], 4, 0.82, 0.68),
+      ]);
+    })()
+  ),
+
+  buildSong(
+    {
+      id: 'rodrigo-honeybee',
+      title: 'honeybee (Full Piano Ballad)',
+      composer: 'Olivia Rodrigo (Arr. PianoRain)',
+      difficulty: 'early',
+      genre: 'pop',
+      bpm: 67,
+      timeSignature: [4, 4],
+      description:
+        'Tender E Major piano ballad (F#m – B – E – C#m & A – B) featuring gentle intro arpeggios, bittersweet pulsing verses, emotional chorus lift, and warm outro.',
+    },
+    (() => {
+      const arpBar = (
+        notes: [string, string, string],
+        lh: string[],
+        vel = 0.72
+      ): { beats: number; build: (b: number) => CompactNote[] } => ({
+        beats: 4,
+        build: (b) => [
+          ...seq(
+            [
+              [notes[0], 0.5, 1], [notes[1], 0.5, 2], [notes[2], 0.5, 5], [notes[1], 0.5, 2],
+              [notes[0], 0.5, 1], [notes[1], 0.5, 2], [notes[2], 0.5, 5], [notes[1], 0.5, 2],
+            ],
+            'right',
+            b,
+            vel
+          ),
+          ...chordAt(lh, b, 4, 'left', 0.6),
+        ],
+      });
+
+      const cycle4Pulse = (vel = 0.76, octLh = false) => [
+        pulseBar(['A3', 'C#4', 'F#4'], octLh ? ['F#1', 'F#2'] : ['F#2', 'C#3'], 4, 1, vel, 0.62),
+        pulseBar(['B3', 'D#4', 'F#4'], octLh ? ['B1', 'B2'] : ['B2', 'F#3'], 4, 1, vel, 0.62),
+        pulseBar(['B3', 'E4', 'G#4'], octLh ? ['E2', 'E3'] : ['E2', 'B2'], 4, 1, vel + 0.02, 0.64),
+        pulseBar(['G#3', 'C#4', 'E4'], octLh ? ['C#2', 'C#3'] : ['C#2', 'G#2'], 4, 1, vel, 0.62),
+      ];
+
+      const cycle4Arp = (vel = 0.72) => [
+        arpBar(['A3', 'C#4', 'F#4'], ['F#2', 'C#3'], vel),
+        arpBar(['B3', 'D#4', 'F#4'], ['B1', 'F#2'], vel),
+        arpBar(['B3', 'E4', 'G#4'], ['E2', 'B2'], vel + 0.02),
+        arpBar(['G#3', 'C#4', 'E4'], ['C#2', 'G#2'], vel),
+      ];
+
+      const chorus8 = (vel = 0.82, octLh = true) => [
+        pulseBar(['C#4', 'F#4', 'A4'], octLh ? ['F#1', 'F#2'] : ['F#2', 'C#3'], 4, 1, vel, 0.66),
+        pulseBar(['B3', 'D#4', 'F#4'], octLh ? ['B1', 'B2'] : ['B2', 'F#3'], 4, 1, vel, 0.66),
+        pulseBar(['B3', 'E4', 'G#4'], octLh ? ['E2', 'E3'] : ['E2', 'B2'], 4, 1, vel + 0.02, 0.68),
+        pulseBar(['C#4', 'E4', 'G#4'], octLh ? ['C#2', 'C#3'] : ['C#2', 'G#2'], 4, 1, vel, 0.66),
+        // Hook: F#m – B – E – A
+        pulseBar(['C#4', 'F#4', 'A4'], ['F#2', 'C#3'], 4, 1, vel, 0.66),
+        pulseBar(['B3', 'D#4', 'F#4'], ['B1', 'B2'], 4, 1, vel, 0.66),
+        pulseBar(['B3', 'E4', 'G#4'], ['E2', 'B2'], 4, 1, vel + 0.02, 0.68),
+        pulseBar(['C#4', 'E4', 'A4'], ['A1', 'A2'], 4, 1, vel + 0.02, 0.68),
+      ];
+
+      return concatBars([
+        // Intro (4 bars)
+        ...cycle4Arp(0.68),
+        // Verse 1 + Pre-Chorus lift (10 bars)
+        ...cycle4Pulse(0.74, false),
+        ...cycle4Pulse(0.76, false),
+        pulseBar(['A3', 'C#4', 'E4'], ['A2', 'E3'], 4, 1, 0.78, 0.64),
+        pulseBar(['B3', 'D#4', 'F#4'], ['B1', 'F#2'], 4, 1, 0.8, 0.66),
+        // Chorus 1 + "Here's to hoping" turnaround (10 bars)
+        ...chorus8(0.8, false),
+        pulseBar(['A3', 'C#4', 'F#4'], ['F#2', 'C#3'], 4, 1, 0.76, 0.62),
+        holdBar(['B3', 'D#4', 'F#4'], ['B1', 'F#2'], 4, 0.78, 0.64),
+        // Verse 2 rolling arpeggios + Pre-Chorus (10 bars)
+        ...cycle4Arp(0.74),
+        ...cycle4Arp(0.76),
+        pulseBar(['A3', 'C#4', 'E4'], ['A1', 'A2'], 4, 1, 0.8, 0.66),
+        pulseBar(['B3', 'D#4', 'F#4'], ['B1', 'B2'], 4, 1, 0.82, 0.68),
+        // Final Chorus + Soft Outro (13 bars)
+        ...chorus8(0.84, true),
+        ...cycle4Arp(0.66),
+        holdBar(['B3', 'E4', 'G#4'], ['E2', 'B2', 'E3'], 4, 0.78, 0.66),
+      ]);
+    })()
+  ),
+
+  buildSong(
+    {
+      id: 'pop-sign-of-the-times',
+      title: 'Sign of the Times (Full Piano Ballad)',
+      composer: 'Harry Styles (Arr. PianoRain)',
+      difficulty: 'early',
+      genre: 'pop',
+      bpm: 120,
+      timeSignature: [4, 4],
+      description:
+        'Anthemic F Major piano rock ballad built on the iconic F – Dm – C – C pulsing chord progression, building into a soaring chorus and emotional F – Dm – C – Bb bridge.',
+    },
+    (() => {
+      const main4Pulse = (vel = 0.76, step = 1, octLh = false) => [
+        pulseBar(['C4', 'F4', 'A4'], octLh ? ['F1', 'F2'] : ['F2', 'C3'], 4, step, vel, 0.64),
+        pulseBar(['D4', 'F4', 'A4'], octLh ? ['D2', 'D3'] : ['D2', 'A2'], 4, step, vel - 0.02, 0.64),
+        pulseBar(['C4', 'E4', 'G4'], octLh ? ['C2', 'C3'] : ['C2', 'G2'], 4, step, vel, 0.64),
+        pulseBar(['C4', 'E4', 'G4'], octLh ? ['C2', 'C3'] : ['C2', 'G2'], 4, step, vel - 0.02, 0.62),
+      ];
+
+      const chorus4 = (vel = 0.84, step = 1) => [
+        pulseBar(['F4', 'A4', 'C5'], ['F1', 'F2'], 4, step, vel, 0.72),
+        pulseBar(['F4', 'A4', 'D5'], ['D2', 'D3'], 4, step, vel, 0.72),
+        pulseBar(['E4', 'G4', 'C5'], ['C2', 'C3'], 4, step, vel + 0.02, 0.72),
+        pulseBar(['E4', 'G4', 'C5'], ['C2', 'C3'], 4, step, vel, 0.7),
+      ];
+
+      const arpBar = (
+        notes: [string, string, string],
+        lh: string[],
+        vel = 0.74
+      ): { beats: number; build: (b: number) => CompactNote[] } => ({
+        beats: 4,
+        build: (b) => [
+          ...seq(
+            [
+              [notes[0], 0.5, 1], [notes[1], 0.5, 3], [notes[2], 0.5, 5], [notes[1], 0.5, 3],
+              [notes[0], 0.5, 1], [notes[1], 0.5, 3], [notes[2], 0.5, 5], [notes[1], 0.5, 3],
+            ],
+            'right',
+            b,
+            vel
+          ),
+          ...chordAt(lh, b, 4, 'left', 0.64),
+        ],
+      });
+
+      const bridge4 = (vel = 0.82) => [
+        pulseBar(['F4', 'A4', 'C5'], ['F1', 'F2'], 4, 1, vel, 0.7),
+        pulseBar(['F4', 'A4', 'D5'], ['D2', 'D3'], 4, 1, vel, 0.7),
+        pulseBar(['E4', 'G4', 'C5'], ['C2', 'C3'], 4, 1, vel, 0.7),
+        pulseBar(['F4', 'Bb4', 'D5'], ['Bb1', 'Bb2'], 4, 1, vel + 0.04, 0.74),
+      ];
+
+      return concatBars([
+        // Iconic Quiet Piano Intro (8 bars: half-note warmth then steady quarters)
+        holdBar(['C4', 'F4', 'A4'], ['F2', 'C3'], 4, 0.7, 0.58),
+        holdBar(['D4', 'F4', 'A4'], ['D2', 'A2'], 4, 0.7, 0.58),
+        holdBar(['C4', 'E4', 'G4'], ['C2', 'G2'], 4, 0.7, 0.58),
+        holdBar(['C4', 'E4', 'G4'], ['C2', 'G2'], 4, 0.68, 0.56),
+        ...main4Pulse(0.74, 1, false),
+        // Verse 1 (8 bars)
+        ...main4Pulse(0.76, 1, false),
+        ...main4Pulse(0.78, 1, false),
+        // Chorus 1: "We gotta get away from here..." (8 bars)
+        ...chorus4(0.84, 1),
+        ...chorus4(0.86, 1),
+        // Verse 2: Rolling broken-chord texture (8 bars)
+        arpBar(['C4', 'F4', 'A4'], ['F2', 'C3'], 0.74),
+        arpBar(['D4', 'F4', 'A4'], ['D2', 'A2'], 0.74),
+        arpBar(['C4', 'E4', 'G4'], ['C2', 'G2'], 0.74),
+        arpBar(['C4', 'E4', 'G4'], ['C2', 'G2'], 0.72),
+        ...main4Pulse(0.78, 1, true),
+        // Chorus 2: Driving eighth-note anthemic pulse (8 bars)
+        ...chorus4(0.86, 0.5),
+        ...chorus4(0.88, 0.5),
+        // Bridge with soaring Bb lift (8 bars)
+        ...bridge4(0.84),
+        ...bridge4(0.88),
+        // Final Chorus + Soft Piano Outro (13 bars)
+        ...chorus4(0.9, 0.5),
+        ...chorus4(0.86, 1),
+        ...main4Pulse(0.7, 2, false),
+        holdBar(['C4', 'F4', 'A4'], ['F2', 'C3', 'F3'], 4, 0.78, 0.66),
       ]);
     })()
   ),
@@ -1462,6 +1635,7 @@ export const BUILTIN_SONGS: SongData[] = [
   ...CLASSIC_PIANO_SONGS,
   ...CINEMATIC_PIANO_SONGS,
   ...VIDEO_GAME_PIANO_SONGS,
+  ...POP_PIANO_SONGS,
   ...CORE_SONGS.map((s) => ({
     ...s,
     genre: s.genre ?? ('classical' as SongGenre),

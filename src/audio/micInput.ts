@@ -1,8 +1,10 @@
 import {
+  computeMagnitudeSpectrum,
   computeRmsDb,
   computeSpectralFlux,
   dbSpectrumToLinear,
   detectMonophonicPitch,
+  detectMultiResolutionPitches,
   detectPolyphonicPitches,
   PitchTracker,
   type DetectedPitch,
@@ -26,24 +28,70 @@ export interface MicTelemetry {
   isRunning: boolean;
 }
 
+export interface CapturedTakeAudio {
+  pcm: Float32Array;
+  sampleRate: number;
+  startedAtMs: number;
+  durationSec: number;
+}
+
+interface NavigatorWithAudioSession extends Navigator {
+  audioSession?: {
+    type: 'auto' | 'playback' | 'transient' | 'transient-solo' | 'ambient' | 'play-and-record';
+  };
+}
+
+const MAX_TAKE_DURATION_SEC = 600; // 10-minute safety cap on raw PCM take buffer
+
+function getWorkletUrl(): string {
+  const base =
+    typeof import.meta !== 'undefined' &&
+    typeof import.meta.env !== 'undefined' &&
+    typeof import.meta.env.BASE_URL === 'string'
+      ? import.meta.env.BASE_URL
+      : '/';
+  const normalized = base.endsWith('/') ? base : `${base}/`;
+  return `${normalized}worklets/micCaptureProcessor.js`;
+}
+
 export class MicInputEngine {
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
   private analyser: AnalyserNode | null = null;
+  private workletNode: AudioWorkletNode | null = null;
+  private silentSink: GainNode | null = null;
   private hpf1: BiquadFilterNode | null = null;
   private hpf2: BiquadFilterNode | null = null;
+
   private timeBuf: Float32Array<ArrayBuffer> | null = null;
   private freqBuf: Float32Array<ArrayBuffer> | null = null;
   private prevLinearSpec: Float32Array | null = null;
+  private shortEnergySpec: Float32Array | null = null;
+  private shortFastSpec: Float32Array | null = null;
+  private shortMidSpec: Float32Array | null = null;
+  private cachedBass16k: Float32Array | null = null;
   private noiseProfile: Float32Array | null = null;
+
   private prevDb = -90;
-  private rafId: number | null = null;
+  private lastFrameTimeMs = 0;
+  private fallbackTimerId: number | null = null;
+  private watchdogTimerId: number | null = null;
+  private usingWorklet = false;
+
   private tracker = new PitchTracker(3, 6);
   private expectedMidis: number[] | undefined = undefined;
   private effectiveMode: 'mono' | 'poly' = 'poly';
-  private minMidi = 36; // C2 (matches 61-key default; avoids E1/F#1/B1 60Hz hum)
-  private maxMidi = 96; // C7
+  // Physical piano detection range stays full-spectrum (independent of UI visual zoom!)
+  private minMidi = 24; // C1 (covers full bass piano range while avoiding sub-32 Hz rumble)
+  private maxMidi = 105; // A7
   private suppressUntilMs = 0;
+
+  // Gapless raw mono PCM take recorder for Pass-2 Studio Refinement
+  private recordingTake = false;
+  private takeStartedAtMs = 0;
+  private takeChunks: Float32Array[] = [];
+  private takeTotalSamples = 0;
+
   private config: MicEngineConfig = {
     mode: 'auto',
     noiseGateDb: -44,
@@ -67,8 +115,8 @@ export class MicInputEngine {
   }
 
   public setKeyboardRange(minMidi: number, maxMidi: number): void {
-    this.minMidi = minMidi;
-    this.maxMidi = maxMidi;
+    this.minMidi = Math.max(21, Math.min(48, minMidi));
+    this.maxMidi = Math.max(84, Math.min(108, maxMidi));
     const cutoff = this.computeHighPassCutoff();
     if (this.hpf1 && this.hpf2 && this.ctx) {
       this.hpf1.frequency.setValueAtTime(cutoff, this.ctx.currentTime);
@@ -82,18 +130,60 @@ export class MicInputEngine {
   }
 
   /**
-   * Temporarily pauses pitch note intake (e.g. while an Ear Training audio prompt plays)
+   * Temporarily pauses pitch note intake (e.g. while an Ear Training prompt or recorded take plays)
    * so microphone users can hear prompts without self-triggering pitch detection.
    */
   public pauseDetectionFor(durationMs: number): void {
     const until = performance.now() + Math.max(0, durationMs);
     this.suppressUntilMs = Math.max(this.suppressUntilMs, until);
-    this.tracker.reset();
+    const releaseEvents = this.tracker.reset();
+    for (const ev of releaseEvents) {
+      this.onNoteEvent?.(ev);
+    }
     this.prevLinearSpec = null;
+    this.shortEnergySpec = null;
+    this.shortFastSpec = null;
+    this.shortMidSpec = null;
   }
 
   public isRunning(): boolean {
-    return this.rafId !== null;
+    return this.usingWorklet || this.fallbackTimerId !== null;
+  }
+
+  public startTakeCapture(): void {
+    this.takeChunks = [];
+    this.takeTotalSamples = 0;
+    this.takeStartedAtMs = performance.now();
+    this.recordingTake = true;
+    this.workletNode?.port.postMessage({ type: 'set-recording', recording: true });
+  }
+
+  public stopTakeCapture(): CapturedTakeAudio | null {
+    this.recordingTake = false;
+    this.workletNode?.port.postMessage({ type: 'set-recording', recording: false });
+
+    if (!this.ctx || this.takeTotalSamples === 0 || this.takeChunks.length === 0) {
+      this.takeChunks = [];
+      this.takeTotalSamples = 0;
+      return null;
+    }
+
+    const sampleRate = this.ctx.sampleRate || 48000;
+    const pcm = new Float32Array(this.takeTotalSamples);
+    let offset = 0;
+    for (const chunk of this.takeChunks) {
+      pcm.set(chunk, offset);
+      offset += chunk.length;
+    }
+    this.takeChunks = [];
+    this.takeTotalSamples = 0;
+
+    return {
+      pcm,
+      sampleRate,
+      startedAtMs: this.takeStartedAtMs,
+      durationSec: pcm.length / sampleRate,
+    };
   }
 
   public async listInputDevices(): Promise<MediaDeviceInfo[]> {
@@ -103,9 +193,53 @@ export class MicInputEngine {
   }
 
   private computeHighPassCutoff(): number {
-    // 58 Hz cuts E1/F#1/desk rumble & strongly attenuates 60 Hz hum for 37/61-key setups;
-    // 26 Hz preserves A0..B1 if user explicitly selects 88-key range.
-    return this.minMidi >= 36 ? 58 : 26;
+    // 32 Hz preserves C1..B1 bass notes while cutting sub-bass HVAC/footstep rumble;
+    // 26 Hz preserves down to A0 (27.5 Hz) when full 88-key range is active.
+    return this.minMidi <= 21 ? 26 : 32;
+  }
+
+  private async acquireMediaStream(preferredDeviceId?: string): Promise<MediaStream> {
+    // iOS 16.4+ Safari: set audioSession to 'play-and-record' so WebKit keeps playback
+    // on the main speaker instead of ducking or routing to the quiet phone earpiece.
+    try {
+      const nav = navigator as NavigatorWithAudioSession;
+      if (nav.audioSession) {
+        nav.audioSession.type = 'play-and-record';
+      }
+    } catch {
+      // ignore on browsers without audioSession
+    }
+
+    const rawMusicConstraints: MediaTrackConstraints = {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    };
+
+    const targetId = preferredDeviceId || this.config.deviceId;
+    if (targetId) {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          audio: { ...rawMusicConstraints, deviceId: { exact: targetId } },
+          video: false,
+        });
+      } catch {
+        // Stale or rotated iOS Safari deviceId -> fall through to default raw musical stream
+      }
+    }
+
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: rawMusicConstraints,
+        video: false,
+      });
+    } catch {
+      // Final fallback for older mobile WebViews that reject explicit boolean audio constraints
+      return await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: false,
+      });
+    }
   }
 
   public async start(deviceId?: string): Promise<void> {
@@ -117,21 +251,12 @@ export class MicInputEngine {
       throw new Error('Microphone access is not supported in this browser.');
     }
 
-    const audioConstraints: MediaTrackConstraints = {
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-      ...(deviceId || this.config.deviceId
-        ? { deviceId: { exact: deviceId || this.config.deviceId } }
-        : {}),
-    };
+    this.stream = await this.acquireMediaStream(deviceId);
 
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: audioConstraints,
-      video: false,
-    });
-
-    this.ctx = new AudioContext();
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    this.ctx = new AudioCtx();
     if (this.ctx.state === 'suspended') {
       await this.ctx.resume();
     }
@@ -139,7 +264,7 @@ export class MicInputEngine {
     const source = this.ctx.createMediaStreamSource(this.stream);
 
     // Cascaded 4th-order Butterworth-like high-pass filter (24 dB/oct)
-    // strips desk vibration, pedal thuds, HVAC rumble, and sub-bass hum before RMS & FFT.
+    // strips desk vibration, pedal thuds, HVAC rumble, and sub-bass hum before RMS & STFT.
     const cutoff = this.computeHighPassCutoff();
     this.hpf1 = this.ctx.createBiquadFilter();
     this.hpf1.type = 'highpass';
@@ -152,9 +277,8 @@ export class MicInputEngine {
     this.hpf2.Q.value = 0.707;
 
     this.analyser = this.ctx.createAnalyser();
-    // 16384 FFT gives ~2.93 Hz resolution at 48 kHz; lower smoothing avoids note smearing
     this.analyser.fftSize = 16384;
-    this.analyser.smoothingTimeConstant = 0.15;
+    this.analyser.smoothingTimeConstant = 0.08;
 
     source.connect(this.hpf1);
     this.hpf1.connect(this.hpf2);
@@ -163,21 +287,94 @@ export class MicInputEngine {
     this.timeBuf = new Float32Array(new ArrayBuffer(4096 * 4));
     this.freqBuf = new Float32Array(new ArrayBuffer(this.analyser.frequencyBinCount * 4));
     this.prevLinearSpec = null;
+    this.shortEnergySpec = null;
+    this.shortFastSpec = null;
+    this.shortMidSpec = null;
+    this.cachedBass16k = null;
     this.noiseProfile = null;
     this.prevDb = -90;
+    this.lastFrameTimeMs = performance.now();
     this.tracker.reset();
 
-    const loop = () => {
-      this.processFrame();
-      this.rafId = requestAnimationFrame(loop);
-    };
-    this.rafId = requestAnimationFrame(loop);
+    // Primary path: dedicated real-time AudioWorkletProcessor (~21.3ms deterministic hops)
+    let workletStarted = false;
+    if (
+      this.ctx.audioWorklet &&
+      typeof this.ctx.audioWorklet.addModule === 'function' &&
+      typeof AudioWorkletNode !== 'undefined'
+    ) {
+      try {
+        await this.ctx.audioWorklet.addModule(getWorkletUrl());
+        if (this.ctx) {
+          this.workletNode = new AudioWorkletNode(this.ctx, 'pianorain-mic-capture');
+          this.silentSink = this.ctx.createGain();
+          this.silentSink.gain.value = 0;
+
+          this.hpf2.connect(this.workletNode);
+          this.workletNode.connect(this.silentSink);
+          this.silentSink.connect(this.ctx.destination);
+
+          this.workletNode.port.onmessage = (ev: MessageEvent) => {
+            if (ev.data?.type === 'hop') {
+              this.processWorkletHop(ev.data);
+            }
+          };
+          if (this.recordingTake) {
+            this.workletNode.port.postMessage({ type: 'set-recording', recording: true });
+          }
+          this.usingWorklet = true;
+          workletStarted = true;
+        }
+      } catch {
+        workletStarted = false;
+      }
+    }
+
+    // Fallback path: deterministic 20ms interval timer (immune to 30Hz/120Hz display rate shifts)
+    if (!workletStarted) {
+      this.usingWorklet = false;
+      this.fallbackTimerId = window.setInterval(() => this.processAnalyserFallbackFrame(), 20);
+    }
+
+    // iOS Safari suspended AudioContext recovery watchdog
+    this.watchdogTimerId = window.setInterval(() => {
+      if (this.ctx && this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => undefined);
+      }
+    }, 1500);
   }
 
   public async stop(): Promise<void> {
-    if (this.rafId !== null) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
+    this.usingWorklet = false;
+    this.recordingTake = false;
+    this.takeChunks = [];
+    this.takeTotalSamples = 0;
+
+    if (this.fallbackTimerId !== null) {
+      window.clearInterval(this.fallbackTimerId);
+      this.fallbackTimerId = null;
+    }
+    if (this.watchdogTimerId !== null) {
+      window.clearInterval(this.watchdogTimerId);
+      this.watchdogTimerId = null;
+    }
+
+    if (this.workletNode) {
+      this.workletNode.port.onmessage = null;
+      try {
+        this.workletNode.disconnect();
+      } catch {
+        // ignore
+      }
+      this.workletNode = null;
+    }
+    if (this.silentSink) {
+      try {
+        this.silentSink.disconnect();
+      } catch {
+        // ignore
+      }
+      this.silentSink = null;
     }
 
     const releaseEvents = this.tracker.reset();
@@ -200,6 +397,10 @@ export class MicInputEngine {
     this.hpf2 = null;
     this.analyser = null;
     this.prevLinearSpec = null;
+    this.shortEnergySpec = null;
+    this.shortFastSpec = null;
+    this.shortMidSpec = null;
+    this.cachedBass16k = null;
     this.noiseProfile = null;
 
     this.onTelemetry?.({
@@ -253,7 +454,6 @@ export class MicInputEngine {
 
           samples.sort((a, b) => a - b);
           const p85 = samples[Math.floor(samples.length * 0.85)] ?? -52;
-          // Set gate ~8 dB above room ambient 85th percentile, clamped sensibly
           const recommended = Math.round(Math.max(-58, Math.min(-24, p85 + 8)));
           resolve(recommended);
         }
@@ -267,17 +467,54 @@ export class MicInputEngine {
       this.noiseProfile = new Float32Array(linear);
       return;
     }
-    // Slow exponential moving average during quiet room frames
     const alpha = 0.08;
     for (let i = 0; i < linear.length; i++) {
       this.noiseProfile[i] = this.noiseProfile[i] * (1 - alpha) + linear[i] * alpha;
     }
   }
 
-  private processFrame(): void {
-    if (!this.analyser || !this.ctx || !this.timeBuf || !this.freqBuf) return;
+  private appendTakeChunk(chunk: Float32Array, sampleRate: number): void {
+    if (!this.recordingTake) return;
+    const maxSamples = Math.floor(sampleRate * MAX_TAKE_DURATION_SEC);
+    if (this.takeTotalSamples >= maxSamples) return;
+    const remaining = maxSamples - this.takeTotalSamples;
+    const slice = chunk.length <= remaining ? chunk : chunk.subarray(0, remaining);
+    this.takeChunks.push(new Float32Array(slice));
+    this.takeTotalSamples += slice.length;
+  }
 
-    if (performance.now() < this.suppressUntilMs) {
+  private updateEma(
+    prev: Float32Array | null,
+    next: Float32Array,
+    alpha = 0.28
+  ): Float32Array {
+    if (!prev || prev.length !== next.length) {
+      return new Float32Array(next);
+    }
+    for (let i = 0; i < next.length; i++) {
+      prev[i] = prev[i] * (1 - alpha) + next[i] * alpha;
+    }
+    return prev;
+  }
+
+  private processWorkletHop(hop: {
+    hopSamples: number;
+    audioTimeSec: number;
+    samples2048: Float32Array | null;
+    samples4096: Float32Array | null;
+    samples16384: Float32Array | null;
+    recordChunk: Float32Array | null;
+  }): void {
+    if (!this.ctx) return;
+    const sampleRate = this.ctx.sampleRate || 48000;
+    const nowMs = performance.now();
+    const dtMs = (hop.hopSamples / sampleRate) * 1000;
+
+    if (hop.recordChunk) {
+      this.appendTakeChunk(hop.recordChunk, sampleRate);
+    }
+
+    if (nowMs < this.suppressUntilMs) {
       this.onTelemetry?.({
         rmsDb: -90,
         level: 0,
@@ -287,14 +524,140 @@ export class MicInputEngine {
       return;
     }
 
+    const activeSamples = hop.samples2048 ?? hop.samples4096;
+    if (!activeSamples) return;
+
+    if (hop.samples16384) {
+      this.cachedBass16k = hop.samples16384;
+    }
+
+    const { db } = computeRmsDb(activeSamples);
+    const level = Math.max(0, Math.min(1, (db + 65) / 55));
+    const dbJump = db - this.prevDb;
+    this.prevDb = db;
+
+    // Learn stationary bass/room noise spectrum during quiet ambient frames
+    if (db < this.config.noiseGateDb - 2 && hop.samples16384) {
+      const quietBassSpec = computeMagnitudeSpectrum(hop.samples16384);
+      this.updateAmbientNoiseProfile(quietBassSpec);
+    }
+
+    let detected: DetectedPitch[] = [];
+    let hasOnset = dbJump > 3.2;
+
+    if (db >= this.config.noiseGateDb) {
+      const modeToUse =
+        this.config.mode === 'auto' ? this.effectiveMode : this.config.mode;
+
+      if (modeToUse === 'mono') {
+        const monoBuf = hop.samples4096 ?? activeSamples;
+        const single = detectMonophonicPitch(monoBuf, sampleRate, {
+          a4Hz: this.config.a4Hz,
+          minMidi: this.minMidi,
+          maxMidi: this.maxMidi,
+          noiseGateDb: this.config.noiseGateDb,
+          yinThreshold: 0.12 + (1 - this.config.sensitivity) * 0.07,
+        });
+        if (single) detected = [single];
+      } else if (hop.samples2048 && hop.samples4096) {
+        const bassPcm = this.cachedBass16k ?? hop.samples4096;
+        const maxNotes =
+          this.expectedMidis && this.expectedMidis.length > 0
+            ? Math.min(6, Math.max(3, this.expectedMidis.length + 1))
+            : 5;
+
+        const multi = detectMultiResolutionPitches(
+          {
+            samples2048: hop.samples2048,
+            samples4096: hop.samples4096,
+            samples16384: bassPcm,
+            sampleRate,
+          },
+          {
+            a4Hz: this.config.a4Hz,
+            minMidi: this.minMidi,
+            maxMidi: this.maxMidi,
+            maxNotes,
+            sensitivity: this.config.sensitivity,
+            expectedMidis: this.expectedMidis,
+            spectralWhitening: true,
+            bassNoiseProfile:
+              this.noiseProfile && this.noiseProfile.length * 2 === bassPcm.length
+                ? this.noiseProfile
+                : null,
+            prevFastSpec: this.shortFastSpec,
+            prevMidSpec: this.shortMidSpec,
+            prevBassSpec: this.shortEnergySpec,
+          }
+        );
+
+        detected = multi.detected;
+        if (multi.fastFlux > 0.15) hasOnset = true;
+
+        this.shortFastSpec = this.updateEma(this.shortFastSpec, multi.fastSpec, 0.28);
+        this.shortMidSpec = this.updateEma(this.shortMidSpec, multi.midSpec, 0.28);
+        this.shortEnergySpec = this.updateEma(this.shortEnergySpec, multi.bassSpec, 0.25);
+      }
+    } else {
+      // Decay short-term spectral baselines during sub-gate silence so subsequent re-strikes register high localOnsetRatio
+      if (this.shortFastSpec) for (let i = 0; i < this.shortFastSpec.length; i++) this.shortFastSpec[i] *= 0.65;
+      if (this.shortMidSpec) for (let i = 0; i < this.shortMidSpec.length; i++) this.shortMidSpec[i] *= 0.65;
+      if (this.shortEnergySpec) for (let i = 0; i < this.shortEnergySpec.length; i++) this.shortEnergySpec[i] *= 0.65;
+    }
+
+    const events = this.tracker.update(detected, {
+      hasOnset,
+      expectedMidis: this.expectedMidis,
+      timestampMs: nowMs,
+      dtMs,
+    });
+    for (const ev of events) {
+      this.onNoteEvent?.(ev);
+    }
+
+    this.onTelemetry?.({
+      rmsDb: Math.round(db),
+      level,
+      detected,
+      isRunning: true,
+    });
+  }
+
+  private processAnalyserFallbackFrame(): void {
+    if (!this.analyser || !this.ctx || !this.timeBuf || !this.freqBuf) return;
+
+    const nowMs = performance.now();
+    const dtMs = Math.max(8, Math.min(50, nowMs - this.lastFrameTimeMs));
+    this.lastFrameTimeMs = nowMs;
+
     this.analyser.getFloatTimeDomainData(this.timeBuf);
+    if (this.recordingTake) {
+      const approxNewSamples = Math.min(
+        this.timeBuf.length,
+        Math.max(128, Math.round((dtMs / 1000) * this.ctx.sampleRate))
+      );
+      this.appendTakeChunk(
+        this.timeBuf.subarray(this.timeBuf.length - approxNewSamples),
+        this.ctx.sampleRate
+      );
+    }
+
+    if (nowMs < this.suppressUntilMs) {
+      this.onTelemetry?.({
+        rmsDb: -90,
+        level: 0,
+        detected: [],
+        isRunning: true,
+      });
+      return;
+    }
+
     const { db } = computeRmsDb(this.timeBuf);
     const level = Math.max(0, Math.min(1, (db + 65) / 55));
 
     this.analyser.getFloatFrequencyData(this.freqBuf);
     const linear = dbSpectrumToLinear(this.freqBuf);
 
-    // Continuously learn stationary room hum/fan spectrum during silent frames
     if (db < this.config.noiseGateDb - 2) {
       this.updateAmbientNoiseProfile(linear);
     }
@@ -341,14 +704,20 @@ export class MicInputEngine {
             sensitivity: this.config.sensitivity,
             expectedMidis: this.expectedMidis,
             noiseProfile: this.noiseProfile,
+            prevMagnitudes: this.shortEnergySpec,
+            spectralWhitening: true,
           }
         );
       }
     }
 
+    this.shortEnergySpec = this.updateEma(this.shortEnergySpec, linear, 0.25);
+
     const events = this.tracker.update(detected, {
       hasOnset,
       expectedMidis: this.expectedMidis,
+      timestampMs: nowMs,
+      dtMs,
     });
     for (const ev of events) {
       this.onNoteEvent?.(ev);

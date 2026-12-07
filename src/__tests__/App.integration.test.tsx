@@ -250,4 +250,57 @@ describe('PianoRain App Integration', () => {
     expect(chordsBtn).toBeTruthy();
     fireEvent.click(chordsBtn);
   });
+
+  it('delivers Apple mobile UX on iPhone portrait: bottom tab bar, Audio Capsule, lesson sheet, playable 2-octave keyboard rail, and iOS control sheet', () => {
+    const origW = window.innerWidth;
+    const origH = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
+
+    try {
+      render(<App />);
+
+      // 1. Thumb-zone bottom tab bar renders on mobile Daily Guide
+      expect(screen.getByTestId('mobile-bottom-tab-bar')).toBeTruthy();
+
+      // 2. Mobile Audio Capsule replaces cryptic header icons & opens Audio Sheet with iPhone Silent Switch tip
+      fireEvent.click(screen.getByTestId('mobile-audio-capsule'));
+      expect(screen.getByText(/iPhone tip: Make sure the side Silent Switch/i)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Close audio controls' }));
+
+      // 3. Tapping Day 1 opens slide-up Lesson Detail Sheet (instead of off-screen card)
+      expect(screen.queryByTestId('daily-lesson-detail')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /Day 1: Middle C/i }));
+      expect(screen.getByTestId('daily-lesson-detail')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Close lesson details' }));
+
+      // 4. Switch to Play via bottom tab bar -> 25-key playable portrait window + Octave Rail + Compact HUD
+      fireEvent.click(screen.getByRole('button', { name: /^Play$/i }));
+      expect(screen.getByTestId('mobile-portrait-hud')).toBeTruthy();
+      expect(screen.getByTestId('mobile-octave-rail')).toBeTruthy();
+      expect(document.querySelectorAll('[data-midi]').length).toBe(25);
+      expect(screen.getByText('C3–C5')).toBeTruthy();
+
+      // Shifting octave rail updates the playable 2-octave window
+      fireEvent.click(screen.getByRole('button', { name: 'Shift keyboard up one octave' }));
+      expect(screen.getByText('C4–C6')).toBeTruthy();
+
+      // 5. Practice Controls opens iOS bottom sheet with 44pt mode & tempo controls
+      fireEvent.click(screen.getByRole('button', { name: 'Practice Controls' }));
+      expect(screen.getByTestId('mobile-controls-sheet')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /^Done$/i }));
+      expect(screen.queryByTestId('mobile-controls-sheet')).toBeNull();
+
+      // 6. Daylight Ivory appearance toggle works from Studio Settings
+      fireEvent.click(screen.getByTitle('Keyboard & Studio Settings'));
+      fireEvent.click(screen.getByRole('button', { name: /Daylight Ivory/i }));
+      expect(document.documentElement.classList.contains('theme-daylight')).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: /Obsidian Dark/i }));
+      expect(document.documentElement.classList.contains('theme-daylight')).toBe(false);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: origW, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { value: origH, configurable: true });
+      document.documentElement.classList.remove('theme-daylight');
+    }
+  });
 });

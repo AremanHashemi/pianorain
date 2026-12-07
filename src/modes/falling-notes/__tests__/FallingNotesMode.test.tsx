@@ -155,4 +155,40 @@ describe('FallingNotesMode Wait Mode highlight cleanup', () => {
     });
     expect(c3Key.className).toContain('from-indigo-100');
   });
+
+  it('does not tear down or resize-wipe the WaterfallCanvas while A-B loop is active during playback', () => {
+    let disconnectCount = 0;
+    class TrackingResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        disconnectCount++;
+      }
+    }
+    vi.stubGlobal('ResizeObserver', TrackingResizeObserver);
+
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Falling Notes/i }));
+    fireEvent.click(screen.getAllByText(/Piano Man \(Waltz Accompaniment\)/i)[1]);
+    fireEvent.click(screen.getByRole('button', { name: /^Listen$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Play$/i }));
+
+    // Advance into the song and set A-B loop
+    act(() => {
+      stepFrames(40, 40);
+    });
+    fireEvent.click(screen.getByTitle('Set Loop Start (A)'));
+    act(() => {
+      stepFrames(35, 40);
+    });
+    fireEvent.click(screen.getByTitle('Set Loop End (B)'));
+
+    const disconnectsBeforeLoopPlayback = disconnectCount;
+    // Advance multiple UI sync cycles (65ms+) while loop is active
+    act(() => {
+      stepFrames(45, 40);
+    });
+    // Canvas ResizeObserver / rAF loop must NOT have torn down and wiped the canvas!
+    expect(disconnectCount).toBe(disconnectsBeforeLoopPlayback);
+  });
 });

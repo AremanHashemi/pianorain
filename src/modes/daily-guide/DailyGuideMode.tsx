@@ -17,6 +17,7 @@ import {
   Sparkles,
   Trophy,
   Unlock,
+  X,
   Zap,
 } from 'lucide-react';
 import { getDueSrsCards } from '../../learning/srsEngine';
@@ -100,7 +101,10 @@ export const DailyGuideMode: React.FC = () => {
     resetDailyProgress,
     setKeyHints,
     setPitchContextHint,
+    isMobile,
   } = usePiano();
+
+  const [mobileLessonSheetOpen, setMobileLessonSheetOpen] = useState(false);
 
   const dueSrsItems = useMemo(() => getDueSrsCards(srsCards, Date.now(), 6), [srsCards]);
   const dueSightCount = useMemo(
@@ -517,7 +521,7 @@ export const DailyGuideMode: React.FC = () => {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="no-scrollbar flex flex-nowrap gap-2.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 lg:grid-cols-4">
             {LEARNING_TRACKS.map((track) => {
               const active = selectedTrack === track.id;
               const lessonsInTrack = getLessonsForTrack(track.id);
@@ -530,7 +534,7 @@ export const DailyGuideMode: React.FC = () => {
                   key={track.id}
                   type="button"
                   onClick={() => handleSelectTrack(track.id)}
-                  className={`flex flex-col justify-between rounded-xl border p-3 text-left transition-all ${
+                  className={`flex min-w-[210px] shrink-0 flex-col justify-between rounded-xl border p-3 text-left transition-all sm:min-w-0 ${
                     active
                       ? style.active
                       : 'border-slate-800 bg-[#0b0e14] text-slate-300 hover:border-slate-700 hover:bg-[#111622]'
@@ -584,7 +588,7 @@ export const DailyGuideMode: React.FC = () => {
               </button>
             </div>
 
-            <div className="max-h-[480px] space-y-4 overflow-y-auto pr-1">
+            <div className={isMobile ? 'space-y-4' : 'max-h-[480px] space-y-4 overflow-y-auto pr-1'}>
               {ALL_UNITS.map((unitNum) => {
                 const unitMeta = UNIT_METADATA[unitNum];
                 const unitLessons = trackLessons.filter((l) => l.unit === unitNum);
@@ -614,8 +618,11 @@ export const DailyGuideMode: React.FC = () => {
                             key={lesson.id}
                             type="button"
                             disabled={!unlocked}
-                            onClick={() => setSelectedLessonId(lesson.id)}
-                            className={`flex w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                            onClick={() => {
+                              setSelectedLessonId(lesson.id);
+                              if (isMobile) setMobileLessonSheetOpen(true);
+                            }}
+                            className={`flex min-h-12 w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
                               isSelected
                                 ? 'border-emerald-500/60 bg-emerald-500/12 shadow-sm'
                                 : unlocked
@@ -663,10 +670,41 @@ export const DailyGuideMode: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Selected Day Lesson Card */}
-          <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#131823] p-5 lg:col-span-7">
-            <div>
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
+          {/* Right: Selected Day Lesson Card (inline on desktop; slide-up bottom sheet on mobile) */}
+          {(!isMobile || mobileLessonSheetOpen) && (
+            <div
+              className={
+                isMobile
+                  ? 'fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm'
+                  : 'contents'
+              }
+            >
+              {isMobile && (
+                <div className="flex-1" onClick={() => setMobileLessonSheetOpen(false)} />
+              )}
+              <div
+                data-testid="daily-lesson-detail"
+                className={
+                  isMobile
+                    ? 'safe-bottom flex max-h-[84dvh] w-full flex-col justify-between overflow-y-auto rounded-t-3xl border-t border-white/[0.12] bg-[#131823] p-5 shadow-2xl'
+                    : 'flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#131823] p-5 lg:col-span-7'
+                }
+              >
+                <div>
+                  {isMobile && (
+                    <div className="mb-3 flex items-center justify-between">
+                      <div className="h-1 w-10 rounded-full bg-white/25 mx-auto" />
+                      <button
+                        type="button"
+                        aria-label="Close lesson details"
+                        onClick={() => setMobileLessonSheetOpen(false)}
+                        className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-slate-300"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-300">
@@ -769,8 +807,11 @@ export const DailyGuideMode: React.FC = () => {
                           </button>
                         )}
                         <button
-                          onClick={() => launchLessonStep(selectedLesson.id, step.id)}
-                          className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                          onClick={() => {
+                            setMobileLessonSheetOpen(false);
+                            launchLessonStep(selectedLesson.id, step.id);
+                          }}
+                          className="flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
                           {done ? 'Replay' : 'Practice Now'}
@@ -800,6 +841,8 @@ export const DailyGuideMode: React.FC = () => {
               )}
             </div>
           </div>
+            </div>
+          )}
         </div>
 
         {/* Achievement Badges Strip */}

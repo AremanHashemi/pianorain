@@ -96,6 +96,8 @@ export interface UnifiedNoteEvent {
   source: NoteSource;
   cents?: number;
   timestamp: number;
+  /** Back-dated acoustic strike timestamp (ms) when detected via microphone */
+  onsetTimestamp?: number;
 }
 
 export interface KeyboardKeyHint {
@@ -158,13 +160,21 @@ type NoteEventListener = (ev: UnifiedNoteEvent) => void;
 
 const CLOUD_SYNC_DEBOUNCE_MS = 2500;
 
+export type StudioTheme = 'obsidian' | 'daylight';
+
 interface PianoContextValue {
   mode: AppMode;
   setMode: (mode: AppMode) => void;
 
   activeNotes: Map<number, ActiveNoteState>;
   activeMidiList: number[];
-  triggerNoteOn: (midi: number, velocity: number, source: NoteSource, cents?: number) => void;
+  triggerNoteOn: (
+    midi: number,
+    velocity: number,
+    source: NoteSource,
+    cents?: number,
+    onsetTimestamp?: number
+  ) => void;
   triggerNoteOff: (midi: number, source: NoteSource) => void;
   subscribeNoteEvents: (listener: NoteEventListener) => () => void;
 
@@ -178,6 +188,11 @@ interface PianoContextValue {
   activeKeyRangeLabel: string;
   minMidi: number;
   maxMidi: number;
+  isMobilePortraitWindow: boolean;
+  mobileOctaveStart: number;
+  setMobileOctaveStart: (midi: number) => void;
+  theme: StudioTheme;
+  setTheme: (theme: StudioTheme) => void;
   showNoteLabels: boolean;
   setShowNoteLabels: (v: boolean) => void;
   showFingerNumbers: boolean;
@@ -317,6 +332,14 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [fitToSong, setFitToSong] = useState(false);
   const [songKeyRangeOverride, setSongKeyRangeOverride] = useState<FittedKeyRange | null>(null);
   const [rotatedStage, setRotatedStage] = useState(false);
+  const [mobileOctaveStart, setMobileOctaveStartState] = useState<number>(48); // C3–C5 default playable window on mobile portrait
+  const [theme, setThemeState] = useState<StudioTheme>(() => {
+    try {
+      return window.localStorage.getItem('pianorain_theme_v1') === 'daylight' ? 'daylight' : 'obsidian';
+    } catch {
+      return 'obsidian';
+    }
+  });
   const [sustainLatched, setSustainLatchedState] = useState(false);
   const [sustainActive, setSustainActive] = useState(false);
   const [sampleInfo, setSampleInfo] = useState(() => pianoSynth.getSampleStatus());
@@ -546,9 +569,12 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     micInputEngine.updateConfig(deviceSettings.micConfig);
   }, [deviceSettings.micConfig]);
 
+  // Keep physical microphone detection spanning full piano range even when visual UI is zoomed
+  // to 25 or 37 keys on mobile; unlock sub-C1 A0..B0 (26 Hz HPF) when 88-key range is chosen.
   useEffect(() => {
-    const cfg = KEYBOARD_RANGES[deviceSettings.keyboardRange];
-    micInputEngine.setKeyboardRange(cfg.minMidi, cfg.maxMidi);
+    const physicalMin = deviceSettings.keyboardRange === '88' ? 21 : 24;
+    const physicalMax = deviceSettings.keyboardRange === '88' ? 108 : 105;
+    micInputEngine.setKeyboardRange(physicalMin, physicalMax);
   }, [deviceSettings.keyboardRange]);
 
   const emitNoteEvent = useCallback((ev: UnifiedNoteEvent) => {
@@ -556,9 +582,16 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const triggerNoteOn = useCallback(
-    (midi: number, velocity = 0.8, source: NoteSource = 'pointer', cents?: number) => {
+    (
+      midi: number,
+      velocity = 0.8,
+      source: NoteSource = 'pointer',
+      cents?: number,
+      onsetTimestamp?: number
+    ) => {
       if (midi < 21 || midi > 108) return;
       const now = performance.now();
+      const effectiveStart = onsetTimestamp !== undefined ? Math.min(now, onsetTimestamp) : now;
 
       if (source !== 'mic') {
         pianoSynth.noteOn(midi, velocity);
@@ -566,7 +599,7 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       setActiveNotes((prev) => {
         const next = new Map(prev);
-        next.set(midi, { midi, source, velocity, cents, startedAt: now });
+        next.set(midi, { midi, source, velocity, cents, startedAt: effectiveStart });
         return next;
       });
 
@@ -577,6 +610,7 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         source,
         cents,
         timestamp: now,
+        onsetTimestamp: effectiveStart,
       });
     },
     [emitNoteEvent]
@@ -619,7 +653,7 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     micInputEngine.setCallbacks(
       (ev) => {
         if (ev.type === 'noteon') {
-          triggerNoteOn(ev.midi, ev.velocity, 'mic', ev.cents);
+          triggerNoteOn(ev.midi, ev.velocity, 'mic', ev.cents, ev.onsetTimestampMs);
         } else {
           triggerNoteOff(ev.midi, 'mic');
         }
@@ -1266,6 +1300,29 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     prevIsMobileRef.current = isMobile;
   }, [isMobile]);
 
+  const setMobileOctaveStart = useCallback((midi: number) => {
+    const snapped = Math.round(midi / 12) * 12;
+    setMobileOctaveStartState(Math.max(36, Math.min(72, snapped)));
+  }, []);
+
+  const setTheme = useCallback((next: StudioTheme) => {
+    setThemeState(next);
+    try {
+      window.localStorage.setItem('pianorain_theme_v1', next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.classList.toggle('theme-daylight', theme === 'daylight');
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'daylight' ? '#f6f3ec' : '#080a0f');
+    }
+  }, [theme]);
+
   const activeMidiList = useMemo(
     () => Array.from(activeNotes.keys()).sort((a, b) => a - b),
     [activeNotes]
@@ -1274,11 +1331,23 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const rangeCfg = KEYBOARD_RANGES[deviceSettings.keyboardRange];
   const usingFittedRange =
     mode === 'falling-notes' && fitToSong && songKeyRangeOverride !== null;
-  const effectiveMinMidi = usingFittedRange ? songKeyRangeOverride.minMidi : rangeCfg.minMidi;
-  const effectiveMaxMidi = usingFittedRange ? songKeyRangeOverride.maxMidi : rangeCfg.maxMidi;
+  const isMobilePortraitWindow =
+    isMobile && !isCompactLandscape && !rotatedStage && !usingFittedRange;
+  const effectiveMinMidi = usingFittedRange
+    ? songKeyRangeOverride.minMidi
+    : isMobilePortraitWindow
+      ? mobileOctaveStart
+      : rangeCfg.minMidi;
+  const effectiveMaxMidi = usingFittedRange
+    ? songKeyRangeOverride.maxMidi
+    : isMobilePortraitWindow
+      ? mobileOctaveStart + 24
+      : rangeCfg.maxMidi;
   const activeKeyRangeLabel = usingFittedRange
     ? `Fit · ${songKeyRangeOverride.label}`
-    : rangeCfg.shortLabel;
+    : isMobilePortraitWindow
+      ? `C${Math.floor(mobileOctaveStart / 12) - 1}–C${Math.floor((mobileOctaveStart + 24) / 12) - 1}`
+      : rangeCfg.shortLabel;
 
   const value: PianoContextValue = {
     mode,
@@ -1297,6 +1366,11 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     activeKeyRangeLabel,
     minMidi: effectiveMinMidi,
     maxMidi: effectiveMaxMidi,
+    isMobilePortraitWindow,
+    mobileOctaveStart,
+    setMobileOctaveStart,
+    theme,
+    setTheme,
     showNoteLabels: deviceSettings.showNoteLabels,
     setShowNoteLabels: (v) => setDeviceSettings((d) => ({ ...d, showNoteLabels: v })),
     showFingerNumbers: deviceSettings.showFingerNumbers,

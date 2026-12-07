@@ -2,6 +2,7 @@ import React from 'react';
 import { ActiveLessonBanner } from './components/ActiveLessonBanner';
 import { AuthModal } from './components/AuthModal';
 import { MicCalibrationModal } from './components/MicCalibrationModal';
+import { MobileBottomTabBar } from './components/MobileBottomTabBar';
 import { PianoKeyboard } from './components/PianoKeyboard';
 import { StudioNavRail } from './components/StudioNavRail';
 import { StudioSettingsDrawer } from './components/StudioSettingsDrawer';
@@ -17,10 +18,14 @@ import { AuthProvider } from './store/AuthContext';
 import { PianoProvider, usePiano } from './store/PianoContext';
 
 const StudioWorkspace: React.FC = () => {
-  const { mode, rotatedStage, isCompactLandscape, zenMode } = usePiano();
+  const { mode, rotatedStage, isCompactLandscape, isMobile, zenMode } = usePiano();
   const inRotatedPlay = rotatedStage && mode === 'falling-notes';
   const hideTopChrome =
     inRotatedPlay || (zenMode && isCompactLandscape && mode === 'falling-notes');
+  // On mobile portrait Daily Guide / Progress, keep focus on cards + thumb-zone tab bar
+  // (keyboard stays available via PianoKeyboard dock or Play modes)
+  const hideKeyboardForBrowse =
+    isMobile && !isCompactLandscape && !rotatedStage && (mode === 'daily-guide' || mode === 'progress');
 
   return (
     <div
@@ -46,7 +51,8 @@ const StudioWorkspace: React.FC = () => {
           {mode === 'free-play' && <FreePlayMode />}
           {mode === 'progress' && <ProgressDashboardMode />}
         </main>
-        <PianoKeyboard />
+        {!hideKeyboardForBrowse && <PianoKeyboard />}
+        <MobileBottomTabBar />
       </div>
       <StudioSettingsDrawer />
       <MicCalibrationModal />
