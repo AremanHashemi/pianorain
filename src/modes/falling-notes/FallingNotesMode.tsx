@@ -71,6 +71,8 @@ export const FallingNotesMode: React.FC = () => {
     setCalibrationOpen,
     activeLessonSession,
     completeLessonStep,
+    zenMode,
+    setZenMode,
   } = usePiano();
 
   const song = useMemo(
@@ -79,7 +81,6 @@ export const FallingNotesMode: React.FC = () => {
   );
 
   const [libraryOpen, setLibraryOpen] = useState(true);
-  const [zenMode, setZenMode] = useState(false);
   const [difficultyFilter, setDifficultyFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [practiceStyle, setPracticeStyle] = useState<PracticeStyle>('wait');
@@ -717,7 +718,7 @@ export const FallingNotesMode: React.FC = () => {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* Practice Transport Bar */}
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0c0f17]/95 px-3.5 py-2 backdrop-blur-md transition-opacity ${zenMode ? 'opacity-70 hover:opacity-100' : ''
+          className={`flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0c0f17]/95 backdrop-blur-md transition-all ${zenMode ? 'px-3 py-1 opacity-70 hover:opacity-100' : 'px-3.5 py-2'
             }`}
         >
           <div className="flex items-center gap-2">
@@ -893,11 +894,9 @@ export const FallingNotesMode: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setZenMode((prev) => {
-                  const next = !prev;
-                  if (next) setLibraryOpen(false);
-                  return next;
-                });
+                const next = !zenMode;
+                setZenMode(next);
+                if (next) setLibraryOpen(false);
               }}
               className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${zenMode
                   ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'

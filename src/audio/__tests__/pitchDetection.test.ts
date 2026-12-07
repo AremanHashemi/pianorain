@@ -143,6 +143,21 @@ describe('audio/PitchTracker debounce & hysteresis', () => {
     const realOn = tracker.update([c4, realC5], { hasOnset: true });
     expect(realOn.map((e) => `${e.type}:${e.midi}`)).toEqual(['noteon:72']);
   });
+
+  it('blocks 20-50ms pre-attack harmonic blips (e.g. B5 arriving 2 frames before E4)', () => {
+    const tracker = new PitchTracker(3, 6);
+    const preB5 = { midi: 83, frequency: 987.77, cents: 0, confidence: 0.65, amplitude: 0.36 };
+    const realE4 = { midi: 64, frequency: 329.63, cents: 0, confidence: 0.90, amplitude: 0.75 };
+
+    // Frames 1-2: B5 (+19) rises first during attack transient
+    expect(tracker.update([preB5], { hasOnset: true })).toEqual([]);
+    expect(tracker.update([preB5], { hasOnset: false })).toEqual([]);
+    // Frames 3-5: real E4 arrives and cancels B5 -> ONLY E4 fires, never B5!
+    expect(tracker.update([realE4], { hasOnset: true })).toEqual([]);
+    expect(tracker.update([realE4], { hasOnset: false })).toEqual([]);
+    const events = tracker.update([realE4], { hasOnset: false });
+    expect(events.map((e) => `${e.type}:${e.midi}`)).toEqual(['noteon:64']);
+  });
 });
 
 describe('audio/pitchDetection — Real-World Phone & Laptop Mic Ghost Rejection', () => {
@@ -275,6 +290,30 @@ describe('audio/pitchDetection — Real-World Phone & Laptop Mic Ghost Rejection
       sensitivity: 0.55,
     });
     expect(detected.map((d) => d.midi)).toEqual([60]);
+  });
+
+  it('eliminates +12 (E4) and +28 (G#5) harmonic ghosts on bass-attenuated E3 (C3-B3 octave)', () => {
+    // Reproduces C3-B3 recording where bass fundamental E3 (52) is attenuated (~0.28)
+    // while h=2 (E4=64) and h=5 (G#5=80) are strong, and h=4 (E5) is moderate.
+    const buf = new Float32Array(fftSize);
+    const f0 = midiToFrequency(52, 440);
+    const amps = [0.28, 0.72, 0.52, 0.24, 0.65, 0.15];
+    for (let h = 1; h <= amps.length; h++) {
+      const freq = f0 * h;
+      const omega = (2 * Math.PI * freq) / sampleRate;
+      for (let i = 0; i < fftSize; i++) {
+        buf[i] += amps[h - 1] * 0.22 * Math.sin(omega * i);
+      }
+    }
+
+    const mags = computeMagnitudeSpectrum(buf);
+    const detected = detectPolyphonicPitches(mags, sampleRate, fftSize, {
+      a4Hz: 440,
+      minMidi: 36,
+      maxMidi: 96,
+      sensitivity: 0.55,
+    });
+    expect(detected.map((d) => d.midi)).toEqual([52]);
   });
 
   it('still detects a genuine simultaneous octave chord (C3 + C4 + E4 + G4)', () => {

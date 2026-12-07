@@ -417,9 +417,9 @@ export function detectPolyphonicPitches(
       // Must be a genuine sharp tonal peak (rejects skirts of louder neighbors and broadband noise)
       if (!fund.isLocalMax || fund.prominence < minProminence) continue;
 
-      // Require clear fundamental energy (relaxed slightly only if strong harmonic ladder exists)
-      const baseMinFund = midi < 48 ? floorThreshold * 0.62 : floorThreshold * 0.72;
-      const laptopBassFloor = floorThreshold * 0.32;
+      // Require clear fundamental energy (relaxed for bass/speaker roll-off ONLY when backed by a full harmonic ladder)
+      const baseMinFund = midi < 48 ? floorThreshold * 0.58 : floorThreshold * 0.72;
+      const laptopBassFloor = midi < 58 ? floorThreshold * 0.16 : floorThreshold * 0.28;
       if (fund.peak < laptopBassFloor) continue;
 
       // Neighboring semitone spectral-skirt guard (±1 semitone)
@@ -508,10 +508,10 @@ export function detectPolyphonicPitches(
     }
 
     // Odd-Harmonic Root Promotion:
-    // If bestMidi is actually the 2nd harmonic (+12) or 3rd harmonic (+19) of a bass-attenuated
-    // lower note (common on phone/laptop speakers), promote the true lower fundamental FIRST
-    // so its full harmonic ladder gets cancelled cleanly in one sweep.
-    for (const subOffset of [12, 19]) {
+    // If bestMidi is actually the 2nd (+12), 3rd (+19), 4th (+24), or 5th (+28) harmonic of a
+    // bass-attenuated lower note (common on C2-B3 through phone/laptop speakers), promote the true
+    // lower fundamental FIRST so its entire harmonic ladder gets cancelled cleanly in one sweep.
+    for (const subOffset of [12, 19, 24, 28]) {
       const rootMidi = bestMidi - subOffset;
       if (rootMidi < minMidi || usedMidis.has(rootMidi)) continue;
       const rootF0 = midiToFrequency(rootMidi, a4Hz);
@@ -519,7 +519,8 @@ export function detectPolyphonicPitches(
       if (rootBin0 < 2 || rootBin0 >= residual.length - 2) continue;
 
       const rootFund = sampleTonalPeak(residual, rootBin0, Math.max(1, rootBin0 * 0.022), avgMag);
-      if (!rootFund.isLocalMax || rootFund.prominence < minProminence || rootFund.peak < floorThreshold * 0.28) {
+      const rootMinPeak = rootMidi < 58 ? floorThreshold * 0.15 : floorThreshold * 0.26;
+      if (!rootFund.isLocalMax || rootFund.prominence < Math.max(2.2, minProminence - 0.5) || rootFund.peak < rootMinPeak) {
         continue;
       }
 
@@ -530,9 +531,9 @@ export function detectPolyphonicPitches(
       // Proof that rootMidi is a genuine fundamental (not a sub-octave ghost):
       // Its odd 3rd harmonic (rootH3) MUST be strong — a note 1 octave up has NO energy at 3*rootF0!
       const hasOddHarmonicProof =
-        rootH3.peak > floorThreshold * 0.55 &&
-        rootH2.peak > floorThreshold * 0.55 &&
-        (rootH4.peak > floorThreshold * 0.35 || rootFund.peak > floorThreshold * 0.45);
+        rootH3.peak > floorThreshold * 0.50 &&
+        rootH2.peak > floorThreshold * 0.50 &&
+        (rootH4.peak > floorThreshold * 0.30 || rootFund.peak > floorThreshold * 0.40);
 
       if (hasOddHarmonicProof) {
         bestMidi = rootMidi;
@@ -568,9 +569,14 @@ export function detectPolyphonicPitches(
     const h4Check = sampleBinPeak(residual, (refinedFreq * 4) / binHz, Math.max(1.5, ((refinedFreq * 4) / binHz) * 0.030));
     const h5Check = sampleBinPeak(residual, (refinedFreq * 5) / binHz, Math.max(1.5, ((refinedFreq * 5) / binHz) * 0.032));
     const isSpeakerBoostedOvertone =
-      Math.max(h2Check.peak, h3Check.peak) > bestFundPeak * 1.25 &&
-      h4Check.peak > bestFundPeak * 1.1 &&
-      h5Check.peak > bestFundPeak * 0.75;
+      (Math.max(h2Check.peak, h3Check.peak) > bestFundPeak * 1.25 &&
+        h4Check.peak > bestFundPeak * 1.1 &&
+        h5Check.peak > bestFundPeak * 0.75) ||
+      // Bass-attenuated register (< G3) where 2nd AND 5th/3rd harmonics tower over a weak fundamental
+      (bestMidi < 59 &&
+        h2Check.peak > bestFundPeak * 1.35 &&
+        Math.max(h3Check.peak, h5Check.peak) > bestFundPeak * 1.2 &&
+        h5Check.peak > bestFundPeak * 0.9);
 
     // Iterative harmonic subtraction at refinedFreq (h = 1..8) centered on actual peak bins
     for (let h = 1; h <= 8; h++) {
@@ -585,7 +591,7 @@ export function detectPolyphonicPitches(
         subtractAmount = peak * 0.99;
       } else if (isSpeakerBoostedOvertone) {
         // Phone/laptop speaker: overtones can be 2x-8x louder than fundamental -> erase full overtone peak
-        subtractAmount = peak * 0.97;
+        subtractAmount = peak * 0.98;
       } else if (h === 2) {
         // Preserve genuine simultaneous octaves while fully erasing single-note 2nd harmonics
         const expectedCap = expectedSet?.has(bestMidi + 12) ? bestFundPeak * 0.70 : bestFundPeak * 0.92;
@@ -610,8 +616,10 @@ export function detectPolyphonicPitches(
           subtractAmount = peak * 0.97;
         }
       } else {
-        // h=4..8: strongly cancel upper overtones (E6, G#6, etc.)
-        subtractAmount = Math.min(peak, bestFundPeak * 0.95) * 0.96;
+        // h=4..8 (+24, +28, +31, +34, +36): erase full overtone peak unless explicitly expected
+        const harmonicOffsets: Record<number, number> = { 4: 24, 5: 28, 6: 31, 7: 34, 8: 36 };
+        const isExpectedUpper = expectedSet?.has(bestMidi + (harmonicOffsets[h] ?? 0)) ?? false;
+        subtractAmount = isExpectedUpper ? Math.min(peak, bestFundPeak * 0.55) * 0.92 : peak * 0.98;
       }
 
       const cancelRadius = Math.max(2, Math.ceil(targetBin * 0.026));
@@ -758,6 +766,20 @@ export class PitchTracker {
       }
     }
 
+    // Retroactive pre-attack harmonic cancellation:
+    // If a lower fundamental arrives in this frame, cancel any not-yet-active pending slot
+    // sitting on its harmonic partials (+12, +19, +24, +28) so 20-60ms pre-attack blips never fire.
+    for (const [lowMidi] of seen) {
+      for (const offset of DECAY_HARMONIC_SEMITONES) {
+        const harmMidi = lowMidi + offset;
+        if (context?.expectedMidis?.includes(harmMidi)) continue;
+        const pending = this.slots.get(harmMidi);
+        if (pending && !pending.active && !seen.has(harmMidi)) {
+          pending.presentStreak = 0;
+        }
+      }
+    }
+
     // Increment presence for detected notes
     for (const [midi, d] of seen) {
       let slot = this.slots.get(midi);
@@ -788,11 +810,17 @@ export class PitchTracker {
       slot.lastAmplitude = d.amplitude;
       slot.peakAmplitude = Math.max(slot.peakAmplitude, d.amplitude);
 
-      // Fast-path: 1 frame quicker for high-confidence expected notes during Wait Mode
-      const requiredOnset =
-        context?.expectedMidis?.includes(midi) && d.confidence >= 0.82 && this.onsetFrames > 2
-          ? this.onsetFrames - 1
-          : this.onsetFrames;
+      // Adaptive onset debounce:
+      // - Expected high-confidence notes: 1 frame faster during Wait Mode
+      // - Quiet or high-register (C5+/E5+) unguided notes: +2 frames (~83ms) so 20-60ms pre-attack
+      //   overtone spikes (e.g. A#5 before D#4, B5 before E4, D6 before G4) settle before firing.
+      const isExpected = context?.expectedMidis?.includes(midi) ?? false;
+      let requiredOnset = this.onsetFrames;
+      if (isExpected && d.confidence >= 0.82 && this.onsetFrames > 2) {
+        requiredOnset = this.onsetFrames - 1;
+      } else if (context && !isExpected && (d.amplitude < 0.42 || midi >= 76)) {
+        requiredOnset = this.onsetFrames + 2;
+      }
 
       if (!slot.active && slot.presentStreak >= requiredOnset) {
         slot.active = true;

@@ -20,12 +20,12 @@ const LEARN_NAV: Array<{
   shortLabel: string;
   icon: React.FC<{ className?: string }>;
 }> = [
-    { id: 'daily-guide', label: 'Daily Guide', shortLabel: 'Daily', icon: Compass },
-    { id: 'falling-notes', label: 'Falling Notes', shortLabel: 'Songs', icon: Music2 },
-    { id: 'scales-chords', label: 'Scales & Chords', shortLabel: 'Theory', icon: Sparkles },
-    { id: 'sight-reading', label: 'Sight-Reading', shortLabel: 'Sight', icon: BookOpen },
-    { id: 'ear-training', label: 'Ear Training', shortLabel: 'Ear', icon: Ear },
-  ];
+  { id: 'daily-guide', label: 'Daily Guide', shortLabel: 'Daily', icon: Compass },
+  { id: 'falling-notes', label: 'Falling Notes', shortLabel: 'Songs', icon: Music2 },
+  { id: 'scales-chords', label: 'Scales & Chords', shortLabel: 'Theory', icon: Sparkles },
+  { id: 'sight-reading', label: 'Sight-Reading', shortLabel: 'Sight', icon: BookOpen },
+  { id: 'ear-training', label: 'Ear Training', shortLabel: 'Ear', icon: Ear },
+];
 
 const STUDIO_NAV: Array<{
   id: AppMode;
@@ -33,13 +33,24 @@ const STUDIO_NAV: Array<{
   shortLabel: string;
   icon: React.FC<{ className?: string }>;
 }> = [
-    { id: 'free-play', label: 'Free Play', shortLabel: 'Free Play', icon: Disc3 },
-    { id: 'progress', label: 'Progress', shortLabel: 'Progress', icon: BarChart3 },
-  ];
+  { id: 'free-play', label: 'Free Play', shortLabel: 'Free Play', icon: Disc3 },
+  { id: 'progress', label: 'Progress', shortLabel: 'Progress', icon: BarChart3 },
+];
 
 export const StudioNavRail: React.FC = () => {
-  const { mode, setMode, setSettingsOpen } = usePiano();
+  const {
+    mode,
+    setMode,
+    setSettingsOpen,
+    navCollapsed,
+    zenMode,
+  } = usePiano();
   const { user, syncStatus, setAuthModalOpen } = useAuth();
+
+  // Fully collapsed left pane — re-openable via the TopBar sidebar toggle
+  if (navCollapsed) {
+    return null;
+  }
 
   const userInitials = user.displayName
     .split(/\s+/)
@@ -61,38 +72,58 @@ export const StudioNavRail: React.FC = () => {
         ? 'bg-sky-400'
         : 'bg-slate-500';
 
+  const compact = zenMode;
+
   return (
     <aside
       aria-label="Studio Navigation"
-      className="flex w-[68px] shrink-0 flex-col justify-between border-r border-white/[0.07] bg-[#0c0f17] px-2 py-3 lg:w-52 lg:px-3"
+      data-zen={zenMode ? 'true' : 'false'}
+      className={`flex shrink-0 flex-col justify-between border-r border-white/[0.07] bg-[#0c0f17] transition-all duration-200 ${
+        compact
+          ? 'w-12 px-1.5 py-2 opacity-60 hover:opacity-100'
+          : 'w-[68px] px-2 py-3 lg:w-52 lg:px-3'
+      }`}
     >
-      <div className="space-y-5">
+      <div className={compact ? 'space-y-3' : 'space-y-5'}>
         {/* Brand */}
         <button
           type="button"
           onClick={() => setMode('daily-guide')}
-          className="group flex w-full items-center justify-center gap-2.5 rounded-xl px-1.5 py-1.5 text-left transition-colors hover:bg-white/[0.04] lg:justify-start"
+          title="PianoRain Studio — Daily Guide"
+          className={`group flex w-full items-center justify-center rounded-xl transition-colors hover:bg-white/[0.04] ${
+            compact
+              ? 'p-1'
+              : 'gap-2.5 px-1.5 py-1.5 text-left lg:justify-start'
+          }`}
         >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 via-teal-400 to-amber-300 shadow-lg shadow-emerald-500/20">
-            <Activity className="h-4 w-4 stroke-[2.6] text-slate-950" />
+          <div
+            className={`flex shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 via-teal-400 to-amber-300 shadow-lg shadow-emerald-500/20 ${
+              compact ? 'h-7 w-7 rounded-lg' : 'h-9 w-9'
+            }`}
+          >
+            <Activity className={`${compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} stroke-[2.6] text-slate-950`} />
           </div>
-          <div className="hidden min-w-0 leading-tight lg:block">
-            <div className="flex items-center gap-1.5 text-sm font-bold tracking-tight text-white">
-              <span>PianoRain</span>
-              <span className="rounded-md bg-amber-400/15 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-amber-300">
-                STUDIO
-              </span>
+          {!compact && (
+            <div className="hidden min-w-0 leading-tight lg:block">
+              <div className="flex items-center gap-1.5 text-sm font-bold tracking-tight text-white">
+                <span>PianoRain</span>
+                <span className="rounded-md bg-amber-400/15 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-amber-300">
+                  STUDIO
+                </span>
+              </div>
+              <p className="truncate text-[10px] text-slate-400">Interactive Piano Coach</p>
             </div>
-            <p className="truncate text-[10px] text-slate-400">Interactive Piano Coach</p>
-          </div>
+          )}
         </button>
 
         {/* Primary Mode Navigation */}
-        <nav className="space-y-4">
+        <nav className={compact ? 'space-y-2.5' : 'space-y-4'}>
           <div className="space-y-1">
-            <div className="hidden px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500 lg:block">
-              Learn
-            </div>
+            {!compact && (
+              <div className="hidden px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500 lg:block">
+                Learn
+              </div>
+            )}
             {LEARN_NAV.map((tab) => {
               const Icon = tab.icon;
               const active = mode === tab.id;
@@ -104,29 +135,41 @@ export const StudioNavRail: React.FC = () => {
                   aria-current={active ? 'page' : undefined}
                   title={tab.label}
                   onClick={() => setMode(tab.id)}
-                  className={`group relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition-all lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:py-2.5 lg:text-xs ${active
+                  className={`group relative flex w-full items-center justify-center rounded-xl font-medium transition-all ${
+                    compact
+                      ? 'h-8 px-1.5'
+                      : 'flex-col gap-1 px-2 py-2 text-[11px] lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:py-2.5 lg:text-xs'
+                  } ${
+                    active
                       ? 'bg-emerald-400/12 text-emerald-200 ring-1 ring-emerald-400/25 shadow-sm'
                       : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
-                    }`}
+                  }`}
                 >
-                  {active && (
+                  {active && !compact && (
                     <span className="absolute left-0 top-2 bottom-2 hidden w-0.5 rounded-r-full bg-emerald-400 lg:block" />
                   )}
                   <Icon
-                    className={`h-4 w-4 shrink-0 transition-colors ${active ? 'text-emerald-300' : 'text-slate-500 group-hover:text-slate-300'
-                      }`}
+                    className={`${compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} shrink-0 transition-colors ${
+                      active ? 'text-emerald-300' : 'text-slate-500 group-hover:text-slate-300'
+                    }`}
                   />
-                  <span className="text-[10px] leading-none lg:hidden">{tab.shortLabel}</span>
-                  <span className="hidden truncate lg:inline">{tab.label}</span>
+                  {!compact && (
+                    <>
+                      <span className="text-[10px] leading-none lg:hidden">{tab.shortLabel}</span>
+                      <span className="hidden truncate lg:inline">{tab.label}</span>
+                    </>
+                  )}
                 </button>
               );
             })}
           </div>
 
-          <div className="space-y-1 border-t border-white/[0.06] pt-3">
-            <div className="hidden px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500 lg:block">
-              Studio
-            </div>
+          <div className={`space-y-1 border-t border-white/[0.06] ${compact ? 'pt-2' : 'pt-3'}`}>
+            {!compact && (
+              <div className="hidden px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500 lg:block">
+                Studio
+              </div>
+            )}
             {STUDIO_NAV.map((tab) => {
               const Icon = tab.icon;
               const active = mode === tab.id;
@@ -138,20 +181,30 @@ export const StudioNavRail: React.FC = () => {
                   aria-current={active ? 'page' : undefined}
                   title={tab.label}
                   onClick={() => setMode(tab.id)}
-                  className={`group relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition-all lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:py-2.5 lg:text-xs ${active
+                  className={`group relative flex w-full items-center justify-center rounded-xl font-medium transition-all ${
+                    compact
+                      ? 'h-8 px-1.5'
+                      : 'flex-col gap-1 px-2 py-2 text-[11px] lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:py-2.5 lg:text-xs'
+                  } ${
+                    active
                       ? 'bg-emerald-400/12 text-emerald-200 ring-1 ring-emerald-400/25 shadow-sm'
                       : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
-                    }`}
+                  }`}
                 >
-                  {active && (
+                  {active && !compact && (
                     <span className="absolute left-0 top-2 bottom-2 hidden w-0.5 rounded-r-full bg-emerald-400 lg:block" />
                   )}
                   <Icon
-                    className={`h-4 w-4 shrink-0 transition-colors ${active ? 'text-emerald-300' : 'text-slate-500 group-hover:text-slate-300'
-                      }`}
+                    className={`${compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} shrink-0 transition-colors ${
+                      active ? 'text-emerald-300' : 'text-slate-500 group-hover:text-slate-300'
+                    }`}
                   />
-                  <span className="text-[10px] leading-none lg:hidden">{tab.shortLabel}</span>
-                  <span className="hidden truncate lg:inline">{tab.label}</span>
+                  {!compact && (
+                    <>
+                      <span className="text-[10px] leading-none lg:hidden">{tab.shortLabel}</span>
+                      <span className="hidden truncate lg:inline">{tab.label}</span>
+                    </>
+                  )}
                 </button>
               );
             })}
@@ -160,23 +213,35 @@ export const StudioNavRail: React.FC = () => {
       </div>
 
       {/* Bottom Utility Shortcuts */}
-      <div className="space-y-1.5 border-t border-white/[0.07] pt-3">
+      <div className={`space-y-1.5 border-t border-white/[0.07] ${compact ? 'pt-2' : 'pt-3'}`}>
         <button
           type="button"
           onClick={() => setSettingsOpen(true)}
           title="Open Studio Settings"
-          className="flex w-full flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-xs font-medium text-slate-400 transition-colors hover:bg-white/[0.04] hover:text-slate-100 lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3"
+          aria-label="Open Studio Settings"
+          className={`flex w-full items-center justify-center rounded-xl font-medium text-slate-400 transition-colors hover:bg-white/[0.04] hover:text-slate-100 ${
+            compact
+              ? 'h-8 px-1.5'
+              : 'flex-col gap-1 px-2 py-2 text-xs lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3'
+          }`}
         >
-          <SlidersHorizontal className="h-4 w-4 shrink-0 text-slate-500" />
-          <span className="text-[10px] leading-none lg:hidden">Settings</span>
-          <span className="hidden truncate lg:inline">Studio Settings</span>
+          <SlidersHorizontal className={`${compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} shrink-0 text-slate-500`} />
+          {!compact && (
+            <>
+              <span className="text-[10px] leading-none lg:hidden">Settings</span>
+              <span className="hidden truncate lg:inline">Studio Settings</span>
+            </>
+          )}
         </button>
 
         <button
           type="button"
           onClick={() => setAuthModalOpen(true)}
           title={`${user.displayName} · Account & Sync`}
-          className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-white/[0.07] bg-[#121622] px-2 py-2 text-left transition-colors hover:border-emerald-400/30 lg:justify-start lg:px-2.5"
+          aria-label={`${user.displayName} account and sync`}
+          className={`flex w-full items-center justify-center rounded-xl border border-white/[0.07] bg-[#121622] text-left transition-colors hover:border-emerald-400/30 ${
+            compact ? 'p-1.5' : 'gap-2.5 px-2 py-2 lg:justify-start lg:px-2.5'
+          }`}
         >
           <span className="relative flex h-6 w-6 shrink-0 items-center justify-center">
             {user.photoURL ? (
@@ -201,12 +266,18 @@ export const StudioNavRail: React.FC = () => {
               className={`absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full ring-2 ring-[#121622] ${syncDotClass}`}
             />
           </span>
-          <div className="hidden min-w-0 flex-1 leading-tight lg:block">
-            <div className="truncate text-xs font-semibold text-slate-100">{user.displayName}</div>
-            <div className="truncate text-[10px] text-slate-400">
-              {user.provider === 'firebase' ? `Cloud · ${syncStatus}` : user.provider === 'local' ? 'Local Profile' : 'Guest Mode'}
+          {!compact && (
+            <div className="hidden min-w-0 flex-1 leading-tight lg:block">
+              <div className="truncate text-xs font-semibold text-slate-100">{user.displayName}</div>
+              <div className="truncate text-[10px] text-slate-400">
+                {user.provider === 'firebase'
+                  ? `Cloud · ${syncStatus}`
+                  : user.provider === 'local'
+                    ? 'Local Profile'
+                    : 'Guest Mode'}
+              </div>
             </div>
-          </div>
+          )}
         </button>
       </div>
     </aside>

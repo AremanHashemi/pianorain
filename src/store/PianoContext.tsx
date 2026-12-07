@@ -215,6 +215,10 @@ interface PianoContextValue {
   setSettingsOpen: (open: boolean) => void;
   keyboardCollapsed: boolean;
   setKeyboardCollapsed: (collapsed: boolean) => void;
+  navCollapsed: boolean;
+  setNavCollapsed: (collapsed: boolean) => void;
+  zenMode: boolean;
+  setZenMode: (zen: boolean) => void;
 
   // Songs & Progress (account-scoped)
   allSongs: SongData[];
@@ -294,6 +298,8 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [calibrationOpen, setCalibrationOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [keyboardCollapsed, setKeyboardCollapsed] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(false);
+  const [zenMode, setZenMode] = useState(false);
   const [sustainLatched, setSustainLatchedState] = useState(false);
   const [sustainActive, setSustainActive] = useState(false);
   const [sampleInfo, setSampleInfo] = useState(() => pianoSynth.getSampleStatus());
@@ -1276,6 +1282,10 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSettingsOpen,
     keyboardCollapsed,
     setKeyboardCollapsed,
+    navCollapsed,
+    setNavCollapsed,
+    zenMode,
+    setZenMode,
     allSongs,
     selectedSongId,
     setSelectedSongId,

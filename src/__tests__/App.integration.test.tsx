@@ -144,12 +144,26 @@ describe('PianoRain App Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Show Piano/i }));
     expect(document.querySelectorAll('[data-midi]').length).toBe(61);
 
-    // Enter Falling Notes and toggle Zen Mode
+    // Collapse and expand the left Studio Navigation pane
+    expect(screen.getByLabelText('Studio Navigation')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Collapse sidebar$/i }));
+    expect(screen.queryByLabelText('Studio Navigation')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Expand sidebar$/i }));
+    expect(screen.getByLabelText('Studio Navigation')).toBeTruthy();
+
+    // Enter Falling Notes and toggle Zen Mode — reduces both TopBar and left pane
     fireEvent.click(screen.getByRole('button', { name: /Falling Notes/i }));
     expect(screen.getByText('Song Library')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Zen/i }));
     expect(screen.queryByText('Song Library')).toBeNull();
     expect(screen.getByRole('button', { name: /Exit Zen/i })).toBeTruthy();
+    expect(screen.getByLabelText('Studio Navigation').getAttribute('data-zen')).toBe('true');
+    expect(document.querySelector('header')?.getAttribute('data-zen')).toBe('true');
+
+    // Exiting Zen Mode restores full TopBar and left pane
+    fireEvent.click(screen.getByRole('button', { name: /Exit Zen/i }));
+    expect(screen.getByLabelText('Studio Navigation').getAttribute('data-zen')).toBe('false');
+    expect(document.querySelector('header')?.getAttribute('data-zen')).toBe('false');
   });
 
   it('supports Ear Training studio, Circle of Fifths, Voice Leading, and adaptive Sight-Reading controls', () => {
