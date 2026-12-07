@@ -717,19 +717,17 @@ export const FallingNotesMode: React.FC = () => {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* Practice Transport Bar */}
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0c0f17]/95 px-3.5 py-2 backdrop-blur-md transition-opacity ${
-            zenMode ? 'opacity-70 hover:opacity-100' : ''
-          }`}
+          className={`flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0c0f17]/95 px-3.5 py-2 backdrop-blur-md transition-opacity ${zenMode ? 'opacity-70 hover:opacity-100' : ''
+            }`}
         >
           <div className="flex items-center gap-2">
             {!zenMode && (
               <button
                 onClick={() => setLibraryOpen((o) => !o)}
-                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-                  libraryOpen
+                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${libraryOpen
                     ? 'border-emerald-400/35 bg-emerald-400/15 text-emerald-200'
                     : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
-                }`}
+                  }`}
                 title="Toggle Song Library"
               >
                 <FolderOpen className="h-3.5 w-3.5" />
@@ -775,11 +773,10 @@ export const FallingNotesMode: React.FC = () => {
                 <button
                   key={opt.id}
                   onClick={() => handlePracticeStyleChange(opt.id)}
-                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-medium transition-colors ${
-                    practiceStyle === opt.id
+                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-medium transition-colors ${practiceStyle === opt.id
                       ? 'bg-emerald-400/18 text-emerald-200'
                       : 'text-slate-400 hover:text-slate-200'
-                  }`}
+                    }`}
                 >
                   {opt.id === 'listen' && <Headphones className="h-3 w-3" />}
                   {opt.label}
@@ -796,13 +793,12 @@ export const FallingNotesMode: React.FC = () => {
                     <button
                       key={h}
                       onClick={() => setHandFilter(h)}
-                      className={`rounded-full px-2 py-1 font-medium capitalize transition-colors ${
-                        handFilter === h
+                      className={`rounded-full px-2 py-1 font-medium capitalize transition-colors ${handFilter === h
                           ? h === 'left'
                             ? 'bg-indigo-400/22 text-indigo-200'
                             : 'bg-emerald-400/18 text-emerald-200'
                           : 'text-slate-400 hover:text-slate-200'
-                      }`}
+                        }`}
                     >
                       {h}
                     </button>
@@ -832,18 +828,16 @@ export const FallingNotesMode: React.FC = () => {
                   <Repeat className={`h-3 w-3 ${loopRange ? 'text-amber-300' : 'text-slate-500'}`} />
                   <button
                     onClick={() => setLoopA(Math.max(0, currentTimeRef.current))}
-                    className={`rounded-full px-1.5 py-0.5 font-mono font-semibold ${
-                      loopA !== null ? 'bg-amber-400/20 text-amber-200' : 'text-slate-400 hover:text-white'
-                    }`}
+                    className={`rounded-full px-1.5 py-0.5 font-mono font-semibold ${loopA !== null ? 'bg-amber-400/20 text-amber-200' : 'text-slate-400 hover:text-white'
+                      }`}
                     title="Set Loop Start (A)"
                   >
                     A
                   </button>
                   <button
                     onClick={() => setLoopB(Math.max((loopA ?? 0) + 1, currentTimeRef.current))}
-                    className={`rounded-full px-1.5 py-0.5 font-mono font-semibold ${
-                      loopB !== null ? 'bg-amber-400/20 text-amber-200' : 'text-slate-400 hover:text-white'
-                    }`}
+                    className={`rounded-full px-1.5 py-0.5 font-mono font-semibold ${loopB !== null ? 'bg-amber-400/20 text-amber-200' : 'text-slate-400 hover:text-white'
+                      }`}
                     title="Set Loop End (B)"
                   >
                     B
@@ -852,11 +846,10 @@ export const FallingNotesMode: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setTempoLadder((v) => !v)}
-                      className={`flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-mono font-semibold transition-colors ${
-                        tempoLadder
+                      className={`flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-mono font-semibold transition-colors ${tempoLadder
                           ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
                           : 'text-slate-400 hover:text-white'
-                      }`}
+                        }`}
                       title="Tempo Ladder: automatically increase speed +5% after each clean (>=90%) loop pass"
                     >
                       <TrendingUp className="h-2.5 w-2.5" />
@@ -883,11 +876,10 @@ export const FallingNotesMode: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowChordsOverlay((v) => !v)}
-                    className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                      showChordsOverlay
+                    className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${showChordsOverlay
                         ? 'border-indigo-400/40 bg-indigo-400/15 text-indigo-200'
                         : 'border-white/[0.1] bg-white/[0.04] text-slate-400 hover:text-white'
-                    }`}
+                      }`}
                     title="Show live chord symbols while playing"
                   >
                     <Music className="h-3 w-3" />
@@ -907,11 +899,10 @@ export const FallingNotesMode: React.FC = () => {
                   return next;
                 });
               }}
-              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                zenMode
+              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${zenMode
                   ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
                   : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
-              }`}
+                }`}
               title={zenMode ? 'Exit Zen Mode' : 'Distraction-free Zen Practice Mode'}
             >
               {zenMode ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
@@ -1021,14 +1012,14 @@ export const FallingNotesMode: React.FC = () => {
                       key={f.id}
                       onClick={() => setDifficultyFilter(f.id)}
                       className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${difficultyFilter === f.id
-                          ? f.id === 'pop'
-                            ? 'bg-fuchsia-500/20 text-fuchsia-300 ring-1 ring-fuchsia-500/40'
-                            : f.id === 'cinematic'
-                              ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
-                              : f.id === 'classic-rock'
-                                ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
-                                : 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
-                          : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                        ? f.id === 'pop'
+                          ? 'bg-fuchsia-500/20 text-fuchsia-300 ring-1 ring-fuchsia-500/40'
+                          : f.id === 'cinematic'
+                            ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+                            : f.id === 'classic-rock'
+                              ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+                              : 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                        : 'bg-slate-900 text-slate-400 hover:text-slate-200'
                         }`}
                     >
                       {f.label}
@@ -1047,8 +1038,8 @@ export const FallingNotesMode: React.FC = () => {
                       key={s.id}
                       onClick={() => setSelectedSongId(s.id)}
                       className={`group cursor-pointer rounded-xl border p-2.5 transition-all ${selected
-                          ? 'border-emerald-500/50 bg-emerald-500/10 shadow-sm'
-                          : 'border-slate-800/80 bg-[#141a27]/70 hover:border-slate-700 hover:bg-[#171f2e]'
+                        ? 'border-emerald-500/50 bg-emerald-500/10 shadow-sm'
+                        : 'border-slate-800/80 bg-[#141a27]/70 hover:border-slate-700 hover:bg-[#171f2e]'
                         }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -1143,13 +1134,12 @@ export const FallingNotesMode: React.FC = () => {
           {/* Live Flow Timing Pill */}
           {practiceStyle === 'flow' && timingFeedback && (
             <div
-              className={`pointer-events-none absolute bottom-5 left-1/2 z-10 -translate-x-1/2 rounded-full border px-3.5 py-1 text-xs font-semibold shadow-lg backdrop-blur ${
-                timingFeedback.grade === 'perfect'
+              className={`pointer-events-none absolute bottom-5 left-1/2 z-10 -translate-x-1/2 rounded-full border px-3.5 py-1 text-xs font-semibold shadow-lg backdrop-blur ${timingFeedback.grade === 'perfect'
                   ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
                   : timingFeedback.grade === 'good'
                     ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
                     : 'border-amber-400/50 bg-amber-500/20 text-amber-200'
-              }`}
+                }`}
             >
               {timingFeedback.label}
             </div>

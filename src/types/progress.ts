@@ -1,4 +1,5 @@
 import type { MicEngineConfig } from '../audio/micInput';
+import type { PianoPresetId } from '../audio/pianoPresets';
 import type { SongData } from '../music/midiParser';
 import type { KeyboardRangeId } from '../music/notes';
 import type { ScaleType } from '../music/scales';
@@ -98,6 +99,8 @@ export interface DeviceSettings {
   showFingerNumbers: boolean;
   echoGuard: boolean;
   synthVolume: number;
+  pianoPreset: PianoPresetId;
+  reverbMix: number;
   midiEnabled: boolean;
   micConfig: MicEngineConfig;
 }

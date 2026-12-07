@@ -1,8 +1,13 @@
-export interface MidiNoteCallbackEvent {
-  type: 'noteon' | 'noteoff';
-  midi: number;
-  velocity: number;
-}
+export type MidiNoteCallbackEvent =
+  | {
+      type: 'noteon' | 'noteoff';
+      midi: number;
+      velocity: number;
+    }
+  | {
+      type: 'sustain';
+      down: boolean;
+    };
 
 export interface MidiConnectResult {
   ok: boolean;
@@ -80,6 +85,9 @@ export class MidiInputEngine {
           this.callback?.({ type: 'noteon', midi, velocity: rawVel / 127 });
         } else if (status === 0x80 || (status === 0x90 && rawVel === 0)) {
           this.callback?.({ type: 'noteoff', midi, velocity: 0 });
+        } else if (status === 0xb0 && midi === 64) {
+          // CC64 Sustain (Damper) Pedal
+          this.callback?.({ type: 'sustain', down: rawVel >= 64 });
         }
       };
     });

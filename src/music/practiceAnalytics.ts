@@ -213,7 +213,7 @@ export function analyzeSongChords(song: SongData): TimedChordSpan[] {
         startTime: Number(startTime.toFixed(3)),
         endTime: Number(endTime.toFixed(3)),
         symbol: detected.symbol,
-        fullName: detected.fullName,
+        fullName: `${detected.rootName} ${detected.qualityName}`,
       });
     }
   }

@@ -1,7 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { micInputEngine, type MicEngineConfig, type MicTelemetry } from '../audio/micInput';
-import { midiInputEngine } from '../audio/midiInput';
+import { midiInputEngine, type MidiNoteCallbackEvent } from '../audio/midiInput';
+import type { PianoPresetId } from '../audio/pianoPresets';
 import { pianoSynth } from '../audio/pianoSynth';
+import type { SampleLoadStatus } from '../audio/sampleLoader';
+import { reviewSrsCard } from '../learning/srsEngine';
 import { reviewSrsCard } from '../learning/srsEngine';
 import {
   computeUpdatedStreak,
@@ -192,6 +195,16 @@ interface PianoContextValue {
   setEchoGuard: (v: boolean) => void;
   synthVolume: number;
   setSynthVolume: (v: number) => void;
+  pianoPreset: PianoPresetId;
+  setPianoPreset: (preset: PianoPresetId) => void;
+  reverbMix: number;
+  setReverbMix: (mix: number) => void;
+  sustainActive: boolean;
+  sustainLatched: boolean;
+  setSustainLatched: (latched: boolean) => void;
+  sampleStatus: SampleLoadStatus;
+  sampleLoadedCount: number;
+  sampleTotalCount: number;
   midiEnabled: boolean;
   midiConnecting: boolean;
   midiError: string | null;
@@ -282,9 +295,13 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [calibrationOpen, setCalibrationOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [keyboardCollapsed, setKeyboardCollapsed] = useState(false);
+  const [sustainLatched, setSustainLatchedState] = useState(false);
+  const [sustainActive, setSustainActive] = useState(false);
+  const [sampleInfo, setSampleInfo] = useState(() => pianoSynth.getSampleStatus());
 
   const listenersRef = useRef<Set<NoteEventListener>>(new Set());
   const pressedKeysRef = useRef<Set<string>>(new Set());
+  const sustainSourcesRef = useRef({ latched: false, space: false, midi: false });
 
   // Sync control refs
   const activeKeyRef = useRef(activeStorageKey);
@@ -457,13 +474,45 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [flushCloudSync]);
 
-  // Sync synth mute / volume / tuning
+  // Sync synth mute / volume / tuning / preset / reverb
   useEffect(() => {
     const shouldMute = micRunning && deviceSettings.echoGuard;
     pianoSynth.setMuted(shouldMute);
     pianoSynth.setVolume(deviceSettings.synthVolume);
     pianoSynth.setA4Hz(deviceSettings.micConfig.a4Hz);
-  }, [micRunning, deviceSettings.echoGuard, deviceSettings.synthVolume, deviceSettings.micConfig.a4Hz]);
+    pianoSynth.setPreset(deviceSettings.pianoPreset);
+    pianoSynth.setReverbMix(deviceSettings.reverbMix);
+  }, [
+    micRunning,
+    deviceSettings.echoGuard,
+    deviceSettings.synthVolume,
+    deviceSettings.micConfig.a4Hz,
+    deviceSettings.pianoPreset,
+    deviceSettings.reverbMix,
+  ]);
+
+  // Subscribe to concert grand sample bank loading progress
+  useEffect(() => {
+    return pianoSynth.subscribeSampleStatus((status, loadedCount, totalCount) => {
+      setSampleInfo({ status, loadedCount, totalCount });
+    });
+  }, []);
+
+  const syncSustainPedal = useCallback(() => {
+    const s = sustainSourcesRef.current;
+    const active = s.latched || s.space || s.midi;
+    setSustainActive(active);
+    pianoSynth.setSustainPedal(active);
+  }, []);
+
+  const setSustainLatched = useCallback(
+    (latched: boolean) => {
+      sustainSourcesRef.current.latched = latched;
+      setSustainLatchedState(latched);
+      syncSustainPedal();
+    },
+    [syncSustainPedal]
+  );
 
   // Sync mic config
   useEffect(() => {
@@ -550,14 +599,19 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [triggerNoteOn, triggerNoteOff]);
 
   const handleMidiEvent = useCallback(
-    (ev: { type: 'noteon' | 'noteoff'; midi: number; velocity: number }) => {
+    (ev: MidiNoteCallbackEvent) => {
+      if (ev.type === 'sustain') {
+        sustainSourcesRef.current.midi = ev.down;
+        syncSustainPedal();
+        return;
+      }
       if (ev.type === 'noteon') {
         triggerNoteOn(ev.midi, ev.velocity, 'midi');
       } else {
         triggerNoteOff(ev.midi, 'midi');
       }
     },
-    [triggerNoteOn, triggerNoteOff]
+    [triggerNoteOn, triggerNoteOff, syncSustainPedal]
   );
 
   // Only connect Web MIDI if the user has explicitly opted in via Settings
@@ -600,20 +654,36 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setDeviceSettings((d) => ({ ...d, midiEnabled: true }));
   }, []);
 
-  // Computer keyboard piano input
+  // Computer keyboard piano input + Spacebar sustain pedal
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.code === 'Space' && tag !== 'BUTTON' && tag !== 'A') {
+        e.preventDefault();
+        if (!sustainSourcesRef.current.space) {
+          sustainSourcesRef.current.space = true;
+          syncSustainPedal();
+        }
+        return;
+      }
+
       const key = e.key.toLowerCase();
       const midi = COMPUTER_KEY_TO_MIDI[key];
       if (midi !== undefined && !pressedKeysRef.current.has(key)) {
         pressedKeysRef.current.add(key);
-        triggerNoteOn(midi, 0.78, 'keyboard');
+        const humanizedVel = 0.76 + (Math.random() - 0.5) * 0.06;
+        triggerNoteOn(midi, humanizedVel, 'keyboard');
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && sustainSourcesRef.current.space) {
+        sustainSourcesRef.current.space = false;
+        syncSustainPedal();
+        return;
+      }
       const key = e.key.toLowerCase();
       const midi = COMPUTER_KEY_TO_MIDI[key];
       if (midi !== undefined && pressedKeysRef.current.has(key)) {
@@ -627,6 +697,10 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (midi !== undefined) triggerNoteOff(midi, 'keyboard');
       }
       pressedKeysRef.current.clear();
+      if (sustainSourcesRef.current.space) {
+        sustainSourcesRef.current.space = false;
+        syncSustainPedal();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -636,7 +710,7 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [triggerNoteOn, triggerNoteOff]);
+  }, [triggerNoteOn, triggerNoteOff, syncSustainPedal]);
 
   // Clean up mic on unmount
   useEffect(() => {
@@ -1177,6 +1251,16 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setEchoGuard: (v) => setDeviceSettings((d) => ({ ...d, echoGuard: v })),
     synthVolume: deviceSettings.synthVolume,
     setSynthVolume: (v) => setDeviceSettings((d) => ({ ...d, synthVolume: v })),
+    pianoPreset: deviceSettings.pianoPreset,
+    setPianoPreset: (preset) => setDeviceSettings((d) => ({ ...d, pianoPreset: preset })),
+    reverbMix: deviceSettings.reverbMix,
+    setReverbMix: (mix) => setDeviceSettings((d) => ({ ...d, reverbMix: Math.max(0, Math.min(1, mix)) })),
+    sustainActive,
+    sustainLatched,
+    setSustainLatched,
+    sampleStatus: sampleInfo.status,
+    sampleLoadedCount: sampleInfo.loadedCount,
+    sampleTotalCount: sampleInfo.totalCount,
     midiEnabled: deviceSettings.midiEnabled,
     midiConnecting,
     midiError,

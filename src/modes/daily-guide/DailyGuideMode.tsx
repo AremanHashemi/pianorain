@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
+  BookOpen,
   CalendarDays,
   CheckCircle2,
   ChevronRight,
   Clock,
   Compass,
+  Ear,
   Flame,
   Gift,
   Lightbulb,
@@ -17,6 +19,7 @@ import {
   Unlock,
   Zap,
 } from 'lucide-react';
+import { getDueSrsCards } from '../../learning/srsEngine';
 import {
   ALL_UNITS,
   DAILY_CURRICULUM,
@@ -88,6 +91,8 @@ function readInitialTrack(): LearningTrackId {
 export const DailyGuideMode: React.FC = () => {
   const {
     dailyProgress,
+    srsCards,
+    setMode,
     launchLessonStep,
     completeLessonStep,
     claimDailyBonus,
@@ -96,6 +101,16 @@ export const DailyGuideMode: React.FC = () => {
     setKeyHints,
     setPitchContextHint,
   } = usePiano();
+
+  const dueSrsItems = useMemo(() => getDueSrsCards(srsCards, Date.now(), 6), [srsCards]);
+  const dueSightCount = useMemo(
+    () => dueSrsItems.filter((c) => c.kind === 'sight-reading').length,
+    [dueSrsItems]
+  );
+  const dueEarCount = useMemo(
+    () => dueSrsItems.filter((c) => c.kind === 'ear-training').length,
+    [dueSrsItems]
+  );
 
   useEffect(() => {
     setKeyHints(new Map());
@@ -359,6 +374,49 @@ export const DailyGuideMode: React.FC = () => {
                 })}
               </div>
             </div>
+          </div>
+        </div>
+
+        {/* Smart Spaced-Repetition Review Warm-Up Banner */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-400/20 bg-gradient-to-r from-[#121728] via-[#131929] to-[#111827] px-4 py-3.5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-400/30">
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 text-xs font-bold text-white">
+                <span>Smart Daily Warm-Up (Spaced Repetition)</span>
+                {dueSrsItems.length > 0 && (
+                  <span className="rounded-full bg-amber-400/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                    {dueSrsItems.length} due
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-400">
+                {dueSrsItems.length > 0
+                  ? `Focus on: ${dueSrsItems.slice(0, 3).map((c) => c.label).join(' · ')}`
+                  : 'Sharpen both eye and ear with a quick 2-minute Adaptive Sight-Reading or Ear Training warm-up.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMode('sight-reading')}
+              className="flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              {dueSightCount > 0 ? `Review ${dueSightCount} Sight Note${dueSightCount === 1 ? '' : 's'}` : 'Adaptive Sight-Read'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('ear-training')}
+              className="flex items-center gap-1.5 rounded-xl border border-indigo-400/30 bg-indigo-500/15 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25"
+            >
+              <Ear className="h-3.5 w-3.5" />
+              {dueEarCount > 0 ? `Review ${dueEarCount} Ear Prompt${dueEarCount === 1 ? '' : 's'}` : 'Ear Warm-Up'}
+            </button>
           </div>
         </div>
 

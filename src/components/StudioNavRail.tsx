@@ -20,12 +20,12 @@ const LEARN_NAV: Array<{
   shortLabel: string;
   icon: React.FC<{ className?: string }>;
 }> = [
-  { id: 'daily-guide', label: 'Daily Guide', shortLabel: 'Daily', icon: Compass },
-  { id: 'falling-notes', label: 'Falling Notes', shortLabel: 'Songs', icon: Music2 },
-  { id: 'scales-chords', label: 'Scales & Chords', shortLabel: 'Theory', icon: Sparkles },
-  { id: 'sight-reading', label: 'Sight-Reading', shortLabel: 'Sight', icon: BookOpen },
-  { id: 'ear-training', label: 'Ear Training', shortLabel: 'Ear', icon: Ear },
-];
+    { id: 'daily-guide', label: 'Daily Guide', shortLabel: 'Daily', icon: Compass },
+    { id: 'falling-notes', label: 'Falling Notes', shortLabel: 'Songs', icon: Music2 },
+    { id: 'scales-chords', label: 'Scales & Chords', shortLabel: 'Theory', icon: Sparkles },
+    { id: 'sight-reading', label: 'Sight-Reading', shortLabel: 'Sight', icon: BookOpen },
+    { id: 'ear-training', label: 'Ear Training', shortLabel: 'Ear', icon: Ear },
+  ];
 
 const STUDIO_NAV: Array<{
   id: AppMode;
@@ -33,9 +33,9 @@ const STUDIO_NAV: Array<{
   shortLabel: string;
   icon: React.FC<{ className?: string }>;
 }> = [
-  { id: 'free-play', label: 'Free Play', shortLabel: 'Free Play', icon: Disc3 },
-  { id: 'progress', label: 'Progress', shortLabel: 'Progress', icon: BarChart3 },
-];
+    { id: 'free-play', label: 'Free Play', shortLabel: 'Free Play', icon: Disc3 },
+    { id: 'progress', label: 'Progress', shortLabel: 'Progress', icon: BarChart3 },
+  ];
 
 export const StudioNavRail: React.FC = () => {
   const { mode, setMode, setSettingsOpen } = usePiano();
@@ -104,19 +104,17 @@ export const StudioNavRail: React.FC = () => {
                   aria-current={active ? 'page' : undefined}
                   title={tab.label}
                   onClick={() => setMode(tab.id)}
-                  className={`group relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition-all lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:py-2.5 lg:text-xs ${
-                    active
+                  className={`group relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition-all lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:py-2.5 lg:text-xs ${active
                       ? 'bg-emerald-400/12 text-emerald-200 ring-1 ring-emerald-400/25 shadow-sm'
                       : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
-                  }`}
+                    }`}
                 >
                   {active && (
                     <span className="absolute left-0 top-2 bottom-2 hidden w-0.5 rounded-r-full bg-emerald-400 lg:block" />
                   )}
                   <Icon
-                    className={`h-4 w-4 shrink-0 transition-colors ${
-                      active ? 'text-emerald-300' : 'text-slate-500 group-hover:text-slate-300'
-                    }`}
+                    className={`h-4 w-4 shrink-0 transition-colors ${active ? 'text-emerald-300' : 'text-slate-500 group-hover:text-slate-300'
+                      }`}
                   />
                   <span className="text-[10px] leading-none lg:hidden">{tab.shortLabel}</span>
                   <span className="hidden truncate lg:inline">{tab.label}</span>
@@ -140,19 +138,17 @@ export const StudioNavRail: React.FC = () => {
                   aria-current={active ? 'page' : undefined}
                   title={tab.label}
                   onClick={() => setMode(tab.id)}
-                  className={`group relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition-all lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:py-2.5 lg:text-xs ${
-                    active
+                  className={`group relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition-all lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:py-2.5 lg:text-xs ${active
                       ? 'bg-emerald-400/12 text-emerald-200 ring-1 ring-emerald-400/25 shadow-sm'
                       : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
-                  }`}
+                    }`}
                 >
                   {active && (
                     <span className="absolute left-0 top-2 bottom-2 hidden w-0.5 rounded-r-full bg-emerald-400 lg:block" />
                   )}
                   <Icon
-                    className={`h-4 w-4 shrink-0 transition-colors ${
-                      active ? 'text-emerald-300' : 'text-slate-500 group-hover:text-slate-300'
-                    }`}
+                    className={`h-4 w-4 shrink-0 transition-colors ${active ? 'text-emerald-300' : 'text-slate-500 group-hover:text-slate-300'
+                      }`}
                   />
                   <span className="text-[10px] leading-none lg:hidden">{tab.shortLabel}</span>
                   <span className="hidden truncate lg:inline">{tab.label}</span>

@@ -3,12 +3,16 @@ import {
   Cloud,
   Keyboard,
   Mic,
+  Music2,
   Shield,
   SlidersHorizontal,
+  Sparkles,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import { PIANO_PRESET_LIST, PIANO_PRESETS } from '../audio/pianoPresets';
+import { pianoSynth } from '../audio/pianoSynth';
 import { KEYBOARD_RANGES, type KeyboardRangeId } from '../music/notes';
 import { useAuth } from '../store/AuthContext';
 import { usePiano } from '../store/PianoContext';
@@ -29,6 +33,15 @@ export const StudioSettingsDrawer: React.FC = () => {
     setKeyboardCollapsed,
     synthVolume,
     setSynthVolume,
+    pianoPreset,
+    setPianoPreset,
+    reverbMix,
+    setReverbMix,
+    sustainLatched,
+    setSustainLatched,
+    sampleStatus,
+    sampleLoadedCount,
+    sampleTotalCount,
     echoGuard,
     setEchoGuard,
     micRunning,
@@ -147,11 +160,69 @@ export const StudioSettingsDrawer: React.FC = () => {
 
           {/* 2. Audio & Microphone */}
           <section className="space-y-3.5 rounded-2xl border border-white/[0.08] bg-[#131826] p-4">
-            <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Audio &amp; Microphone
-            </h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Audio &amp; Microphone
+              </h3>
+              <button
+                type="button"
+                onClick={() => pianoSynth.playChord([48, 55, 60, 64, 67], 48, 1.4, true)}
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-400/25 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 transition-colors hover:bg-emerald-400/20"
+              >
+                <Music2 className="h-3 w-3" />
+                Test Sound
+              </button>
+            </div>
 
+            {/* Piano Sound Preset */}
             <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="font-medium text-slate-300">Piano Sound</label>
+                {PIANO_PRESETS[pianoPreset].usesSamples && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                      sampleStatus === 'ready'
+                        ? 'bg-emerald-400/15 text-emerald-300'
+                        : sampleStatus === 'loading'
+                          ? 'bg-amber-400/15 text-amber-300'
+                          : 'bg-white/[0.06] text-slate-400'
+                    }`}
+                  >
+                    {sampleStatus === 'ready'
+                      ? 'Yamaha C5 Ready'
+                      : sampleStatus === 'loading'
+                        ? `Loading (${sampleLoadedCount}/${sampleTotalCount})`
+                        : sampleStatus === 'fallback'
+                          ? 'Acoustic Synth Fallback'
+                          : 'Loads on first key'}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#090c12] p-1">
+                {PIANO_PRESET_LIST.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setPianoPreset(preset.id)}
+                    className={`rounded-lg px-2.5 py-1.5 text-left transition-all ${
+                      pianoPreset === preset.id
+                        ? 'bg-emerald-400/15 text-emerald-200 ring-1 ring-emerald-400/40'
+                        : 'text-slate-400 hover:bg-white/[0.03] hover:text-slate-200'
+                    }`}
+                  >
+                    <div className="text-[11px] font-semibold">{preset.label}</div>
+                    <div className="text-[9px] text-slate-400 line-clamp-1">
+                      {preset.usesSamples ? 'Multi-sampled' : 'Web Audio synth'}
+                    </div>
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-[10px] text-slate-400">
+                {PIANO_PRESETS[pianoPreset].description}
+              </p>
+            </div>
+
+            <div className="border-t border-white/[0.06] pt-3">
               <div className="mb-1.5 flex items-center justify-between text-slate-200">
                 <span className="flex items-center gap-1.5 font-medium">
                   {synthVolume === 0 ? (
@@ -175,6 +246,42 @@ export const StudioSettingsDrawer: React.FC = () => {
                 className="w-full"
               />
             </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-slate-200">
+                <span className="flex items-center gap-1.5 font-medium">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                  Hall Reverb
+                </span>
+                <span className="font-mono text-[11px] text-slate-400">
+                  {Math.round(reverbMix * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={reverbMix}
+                onChange={(e) => setReverbMix(parseFloat(e.target.value))}
+                className="w-full"
+              />
+            </div>
+
+            <label className="flex cursor-pointer items-center justify-between border-t border-white/[0.06] pt-3 text-slate-200">
+              <span>
+                <span className="block font-medium">Sustain Pedal Latch</span>
+                <span className="block text-[10px] text-slate-400">
+                  Or hold Spacebar / press USB MIDI CC64 pedal
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={sustainLatched}
+                onChange={(e) => setSustainLatched(e.target.checked)}
+                className="h-4 w-4 accent-amber-400"
+              />
+            </label>
 
             <label className="flex cursor-pointer items-center justify-between border-t border-white/[0.06] pt-3 text-slate-200">
               <span className="flex items-center gap-1.5">

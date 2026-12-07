@@ -9,6 +9,8 @@ import {
 export interface StaffCueNote {
   id: string;
   midi: number;
+  /** Optional stacked MIDI notes for dyad / triad chord-shape reading */
+  chordMidis?: number[];
   clef: 'treble' | 'bass';
   status: 'done' | 'current' | 'upcoming';
 }
@@ -22,6 +24,8 @@ interface GrandStaffSvgProps {
   /** Optional live notes rendered stacked at center (used in Free-Play Studio) */
   liveStackMidis?: number[];
   showNoteNames?: boolean;
+  /** Highlights the 5 universal landmark reference notes (C4, G4, C5, F3, C3) */
+  showLandmarks?: boolean;
   compact?: boolean;
 }
 
@@ -48,6 +52,7 @@ export const GrandStaffSvg: React.FC<GrandStaffSvgProps> = ({
   wrongGhost,
   liveStackMidis,
   showNoteNames = false,
+  showLandmarks = false,
   compact = false,
 }) => {
   const showTreble = mode === 'treble' || mode === 'grand';
@@ -280,6 +285,75 @@ export const GrandStaffSvg: React.FC<GrandStaffSvgProps> = ({
         </g>
       )}
 
+      {/* Optional Pedagogical Landmark Guides (G4, C5, C4, F3, C3) */}
+      {showLandmarks && (
+        <g opacity={0.7}>
+          {showTreble &&
+            [
+              { step: -2, label: 'C4', color: '#f59e0b' },
+              { step: 2, label: 'G4', color: '#10b981' },
+              { step: 5, label: 'C5', color: '#38bdf8' },
+            ].map((lm) => {
+              const y = stepToY('treble', lm.step);
+              return (
+                <g key={`tl-${lm.label}`}>
+                  <line
+                    x1={notesStartX - 18}
+                    y1={y}
+                    x2={svgWidth - 26}
+                    y2={y}
+                    stroke={lm.color}
+                    strokeWidth={1}
+                    strokeDasharray="4 4"
+                    opacity={0.45}
+                  />
+                  <text
+                    x={svgWidth - 16}
+                    y={y + 3.5}
+                    fill={lm.color}
+                    fontSize={9}
+                    fontFamily="JetBrains Mono, monospace"
+                    fontWeight={700}
+                  >
+                    {lm.label}
+                  </text>
+                </g>
+              );
+            })}
+          {showBass &&
+            [
+              { step: 6, label: 'F3', color: '#818cf8' },
+              { step: 3, label: 'C3', color: '#38bdf8' },
+            ].map((lm) => {
+              const y = stepToY('bass', lm.step);
+              return (
+                <g key={`bl-${lm.label}`}>
+                  <line
+                    x1={notesStartX - 18}
+                    y1={y}
+                    x2={svgWidth - 26}
+                    y2={y}
+                    stroke={lm.color}
+                    strokeWidth={1}
+                    strokeDasharray="4 4"
+                    opacity={0.45}
+                  />
+                  <text
+                    x={svgWidth - 16}
+                    y={y + 3.5}
+                    fill={lm.color}
+                    fontSize={9}
+                    fontFamily="JetBrains Mono, monospace"
+                    fontWeight={700}
+                  >
+                    {lm.label}
+                  </text>
+                </g>
+              );
+            })}
+        </g>
+      )}
+
       {/* Queued Sight-Reading Notes */}
       {notes.map((note, idx) => {
         const x = notesStartX + idx * noteGap;
@@ -289,11 +363,21 @@ export const GrandStaffSvg: React.FC<GrandStaffSvgProps> = ({
             : note.status === 'done'
               ? '#10b981'
               : '#e2e8f0';
-        return renderNote(note.midi, note.clef, x, fill, note.id, {
-          opacity: note.status === 'done' ? 0.55 : 1,
-          glow: note.status === 'current',
-          showLabel: showNoteNames || note.status === 'done',
-        });
+        const stack = note.chordMidis && note.chordMidis.length > 1 ? note.chordMidis : [note.midi];
+        return (
+          <g key={note.id}>
+            {stack.map((m, sIdx) => {
+              const prev = stack[sIdx - 1];
+              const dx = prev !== undefined && Math.abs(m - prev) <= 2 ? 12 : 0;
+              return renderNote(m, note.clef, x + dx, fill, `${note.id}-${m}-${sIdx}`, {
+                opacity: note.status === 'done' ? 0.55 : 1,
+                glow: note.status === 'current',
+                stemHidden: stack.length > 1 && sIdx > 0,
+                showLabel: (showNoteNames || note.status === 'done') && sIdx === 0,
+              });
+            })}
+          </g>
+        );
       })}
 
       {/* Ghost Feedback Note when wrong key played */}

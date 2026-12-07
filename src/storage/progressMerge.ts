@@ -1,3 +1,4 @@
+import { isValidPianoPreset } from '../audio/pianoPresets';
 import { getTodayDateKey } from '../music/curriculum';
 import type { SongData, SongDifficulty, SongGenre, SongNote } from '../music/midiParser';
 import type {
@@ -154,6 +155,8 @@ export const DEFAULT_DEVICE_SETTINGS: DeviceSettings = {
   showFingerNumbers: true,
   echoGuard: true,
   synthVolume: 0.72,
+  pianoPreset: 'concert-grand',
+  reverbMix: 0.28,
   midiEnabled: false,
   micConfig: {
     mode: 'auto',
@@ -303,6 +306,13 @@ export function sanitizeDeviceSettings(raw: unknown): DeviceSettings {
       typeof obj.synthVolume === 'number' && Number.isFinite(obj.synthVolume)
         ? Math.max(0, Math.min(1, obj.synthVolume))
         : DEFAULT_DEVICE_SETTINGS.synthVolume,
+    pianoPreset: isValidPianoPreset(obj.pianoPreset)
+      ? obj.pianoPreset
+      : DEFAULT_DEVICE_SETTINGS.pianoPreset,
+    reverbMix:
+      typeof obj.reverbMix === 'number' && Number.isFinite(obj.reverbMix)
+        ? Math.max(0, Math.min(1, obj.reverbMix))
+        : DEFAULT_DEVICE_SETTINGS.reverbMix,
     midiEnabled: typeof obj.midiEnabled === 'boolean' ? obj.midiEnabled : DEFAULT_DEVICE_SETTINGS.midiEnabled,
     micConfig: {
       ...DEFAULT_DEVICE_SETTINGS.micConfig,
@@ -449,8 +459,8 @@ export function sanitizeAccountProgress(raw: unknown): AccountProgressState {
     for (const [k, rec] of Object.entries(obj.earTrainingStats).slice(0, MAX_EAR_STATS)) {
       if (isSafeObjectKey(k) && rec && typeof rec === 'object') {
         earTrainingStats[k] = {
-          hits: Math.max(0, Math.round(Number(rec.hits) || 0)),
-          misses: Math.max(0, Math.round(Number(rec.misses) || 0)),
+          hits: Math.min(1_000_000, Math.max(0, Math.round(Number(rec.hits) || 0))),
+          misses: Math.min(1_000_000, Math.max(0, Math.round(Number(rec.misses) || 0))),
           lastPracticedAt: Math.max(0, Number(rec.lastPracticedAt) || 0),
         };
       }

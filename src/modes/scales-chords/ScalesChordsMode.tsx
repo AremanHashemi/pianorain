@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  Compass,
   Flame,
+  Layers,
   Music,
   Play,
   RotateCcw,
@@ -15,6 +17,15 @@ import {
   CHORD_PROGRESSIONS,
   type ChordQuality,
 } from '../../music/chords';
+import {
+  CIRCLE_OF_FIFTHS,
+  formatCommonTones,
+  getCircleKeyByRootPc,
+  getDiatonicChords,
+  getKeyRelationshipSummary,
+  optimizeVoiceLeading,
+  type DiatonicChordInfo,
+} from '../../music/musicTheory';
 import { midiToPitchClass, pitchClassToName, SHARP_NAMES } from '../../music/notes';
 import {
   buildScaleSequence,
@@ -23,8 +34,9 @@ import {
   type ScaleType,
 } from '../../music/scales';
 import { usePiano, type KeyboardKeyHint } from '../../store/PianoContext';
+import { GrandStaffSvg } from '../sight-reading/GrandStaffSvg';
 
-type SubTab = 'scales' | 'chords';
+type SubTab = 'scales' | 'chords' | 'circle';
 
 export const ScalesChordsMode: React.FC = () => {
   const {
@@ -61,9 +73,15 @@ export const ScalesChordsMode: React.FC = () => {
   const [chordInversion, setChordInversion] = useState(0);
   const [chordHand, setChordHand] = useState<'right' | 'left'>('right');
   const [progId, setProgId] = useState(CHORD_PROGRESSIONS[0].id);
+  const [smoothVoiceLeading, setSmoothVoiceLeading] = useState(true);
   const [progDrillActive, setProgDrillActive] = useState(false);
   const [progStepIdx, setProgStepIdx] = useState(0);
   const [progCompletedLoops, setProgCompletedLoops] = useState(0);
+
+  // Circle of Fifths Explorer State
+  const [circleRootPc, setCircleRootPc] = useState(0); // C
+  const [circleMode, setCircleMode] = useState<'major' | 'minor'>('major');
+  const [activeDiatonicIdx, setActiveDiatonicIdx] = useState<number>(0);
   const autoCompletedRef = useRef<string | null>(null);
   const scaleStartMsRef = useRef<number | null>(null);
   const scaleMistakesRef = useRef(0);
@@ -127,19 +145,39 @@ export const ScalesChordsMode: React.FC = () => {
     [progId]
   );
 
-  const progressionChords = useMemo(
+  const voiceLedResult = useMemo(
     () =>
-      activeProgression.steps.map((step) => ({
-        roman: step.roman,
-        chord: buildChord(
-          (chordRoot + step.rootOffset) % 12,
-          step.quality,
-          chordHand === 'right' ? 4 : 3,
-          0
-        ),
-      })),
+      optimizeVoiceLeading(
+        activeProgression.steps,
+        chordRoot,
+        chordHand === 'right' ? 4 : 3
+      ),
     [activeProgression, chordRoot, chordHand]
   );
+
+  const progressionChords = useMemo(() => {
+    if (smoothVoiceLeading) {
+      return voiceLedResult.steps;
+    }
+    return activeProgression.steps.map((step) => ({
+      roman: step.roman,
+      chord: buildChord(
+        (chordRoot + step.rootOffset) % 12,
+        step.quality,
+        chordHand === 'right' ? 4 : 3,
+        0
+      ),
+      commonToneMidis: [] as number[],
+      semitoneMotion: 0,
+      inversionLabel: 'Root',
+    }));
+  }, [smoothVoiceLeading, voiceLedResult, activeProgression, chordRoot, chordHand]);
+
+  const selectedCircleKey = useMemo(() => getCircleKeyByRootPc(circleRootPc), [circleRootPc]);
+  const circleDiatonicChords = useMemo<DiatonicChordInfo[]>(() => {
+    const activePc = circleMode === 'major' ? selectedCircleKey.rootPc : selectedCircleKey.relativeMinorPc;
+    return getDiatonicChords(activePc, circleMode, 4);
+  }, [selectedCircleKey, circleMode]);
 
   // Reset scale drill when config changes
   useEffect(() => {
@@ -211,10 +249,26 @@ export const ScalesChordsMode: React.FC = () => {
       } else {
         setPitchContextHint({ preferredMode: 'mono' });
       }
+    } else if (subTab === 'circle') {
+      const selectedDiatonic = circleDiatonicChords[activeDiatonicIdx] ?? circleDiatonicChords[0];
+      if (selectedDiatonic) {
+        selectedDiatonic.chord.midiNotes.forEach((m, idx) => {
+          hints.set(m, {
+            targetHand: 'right',
+            finger: selectedDiatonic.chord.rhFingers[idx],
+            isRoot: idx === 0,
+            scaleDot: true,
+          });
+        });
+        setPitchContextHint({
+          preferredMode: 'poly',
+          expectedMidis: selectedDiatonic.chord.midiNotes,
+        });
+      }
     } else {
-      const targetChord = progDrillActive
-        ? progressionChords[progStepIdx]?.chord ?? builtChord
-        : builtChord;
+      const activeStep = progDrillActive ? progressionChords[progStepIdx] : null;
+      const targetChord = activeStep?.chord ?? builtChord;
+      const commonSet = new Set(activeStep?.commonToneMidis ?? []);
 
       const fingers = chordHand === 'right' ? targetChord.rhFingers : targetChord.lhFingers;
       targetChord.midiNotes.forEach((m, idx) => {
@@ -222,7 +276,8 @@ export const ScalesChordsMode: React.FC = () => {
           targetHand: chordHand,
           waiting: progDrillActive,
           finger: fingers[idx],
-          isRoot: idx === 0,
+          isRoot: idx === 0 || commonSet.has(m),
+          scaleDot: commonSet.has(m),
         });
       });
 
@@ -252,6 +307,8 @@ export const ScalesChordsMode: React.FC = () => {
     progStepIdx,
     progressionChords,
     chordHand,
+    circleDiatonicChords,
+    activeDiatonicIdx,
     wrongMidiFlash,
     setKeyHints,
     setPitchContextHint,
@@ -399,31 +456,39 @@ export const ScalesChordsMode: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex rounded-xl border border-slate-800 bg-[#121723] p-1">
+          <div className="flex flex-wrap rounded-xl border border-slate-800 bg-[#121723] p-1">
             <button
               onClick={() => setSubTab('scales')}
-              className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
-                subTab === 'scales'
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${subTab === 'scales'
                   ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                   : 'text-slate-400 hover:text-slate-200'
-              }`}
+                }`}
             >
-              Scales & Fingerings
+              Scales &amp; Fingerings
             </button>
             <button
               onClick={() => setSubTab('chords')}
-              className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
-                subTab === 'chords'
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${subTab === 'chords'
                   ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                   : 'text-slate-400 hover:text-slate-200'
-              }`}
+                }`}
             >
-              Chords & Progressions
+              Chords &amp; Progressions
+            </button>
+            <button
+              onClick={() => setSubTab('circle')}
+              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${subTab === 'circle'
+                  ? 'bg-indigo-500/20 text-indigo-200 ring-1 ring-indigo-400/40'
+                  : 'text-slate-400 hover:text-slate-200'
+                }`}
+            >
+              <Compass className="h-3.5 w-3.5" />
+              Circle of Fifths
             </button>
           </div>
         </div>
 
-        {subTab === 'scales' ? (
+        {subTab === 'scales' && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Controls Card */}
             <div className="space-y-4 rounded-2xl border border-slate-800 bg-[#131823] p-5 lg:col-span-5">
@@ -436,11 +501,10 @@ export const ScalesChordsMode: React.FC = () => {
                     <button
                       key={name}
                       onClick={() => setScaleRoot(pc)}
-                      className={`rounded-lg py-1.5 font-mono text-xs font-semibold transition-colors ${
-                        scaleRoot === pc
+                      className={`rounded-lg py-1.5 font-mono text-xs font-semibold transition-colors ${scaleRoot === pc
                           ? 'bg-emerald-500 text-slate-950'
                           : 'bg-[#0b0e14] text-slate-300 hover:bg-slate-800'
-                      }`}
+                        }`}
                     >
                       {name}
                     </button>
@@ -473,13 +537,12 @@ export const ScalesChordsMode: React.FC = () => {
                       <button
                         key={h}
                         onClick={() => setScaleHand(h)}
-                        className={`rounded-md py-1 font-medium capitalize ${
-                          scaleHand === h
+                        className={`rounded-md py-1 font-medium capitalize ${scaleHand === h
                             ? h === 'left'
                               ? 'bg-indigo-500/25 text-indigo-300'
                               : 'bg-emerald-500/20 text-emerald-300'
                             : 'text-slate-400'
-                        }`}
+                          }`}
                       >
                         {h}
                       </button>
@@ -494,11 +557,10 @@ export const ScalesChordsMode: React.FC = () => {
                       <button
                         key={o}
                         onClick={() => setScaleOctaves(o)}
-                        className={`rounded-md py-1 font-medium ${
-                          scaleOctaves === o
+                        className={`rounded-md py-1 font-medium ${scaleOctaves === o
                             ? 'bg-emerald-500/20 text-emerald-300'
                             : 'text-slate-400'
-                        }`}
+                          }`}
                       >
                         {o} Oct
                       </button>
@@ -555,11 +617,10 @@ export const ScalesChordsMode: React.FC = () => {
                         setScaleMistakes(0);
                         setScaleDrillActive((a) => !a);
                       }}
-                      className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
-                        scaleDrillActive
+                      className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${scaleDrillActive
                           ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/50'
                           : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                      }`}
+                        }`}
                     >
                       <Play className="h-3.5 w-3.5" />
                       {scaleDrillActive ? 'Stop Drill' : 'Play-Through Drill'}
@@ -595,21 +656,19 @@ export const ScalesChordsMode: React.FC = () => {
                       return (
                         <div
                           key={`${step.midi}-${idx}`}
-                          className={`flex min-w-[46px] flex-col items-center rounded-xl border px-2 py-2 transition-all ${
-                            current
+                          className={`flex min-w-[46px] flex-col items-center rounded-xl border px-2 py-2 transition-all ${current
                               ? 'scale-105 border-amber-400 bg-amber-500/20 text-amber-200 shadow-lg shadow-amber-500/15'
                               : done
                                 ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
                                 : 'border-slate-800 bg-[#0b0e14] text-slate-300'
-                          }`}
+                            }`}
                         >
                           <span className="font-mono text-xs font-bold">{step.noteName}</span>
                           <span
-                            className={`mt-1 flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold ${
-                              scaleHand === 'left'
+                            className={`mt-1 flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold ${scaleHand === 'left'
                                 ? 'bg-indigo-500/30 text-indigo-200'
                                 : 'bg-emerald-500/25 text-emerald-200'
-                            }`}
+                              }`}
                           >
                             {finger}
                           </span>
@@ -647,7 +706,9 @@ export const ScalesChordsMode: React.FC = () => {
               )}
             </div>
           </div>
-        ) : (
+        )}
+
+        {subTab === 'chords' && (
           /* CHORDS & PROGRESSIONS SUB-TAB */
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Chord Builder Controls */}
@@ -661,11 +722,10 @@ export const ScalesChordsMode: React.FC = () => {
                     <button
                       key={name}
                       onClick={() => setChordRoot(pc)}
-                      className={`rounded-lg py-1.5 font-mono text-xs font-semibold transition-colors ${
-                        chordRoot === pc
+                      className={`rounded-lg py-1.5 font-mono text-xs font-semibold transition-colors ${chordRoot === pc
                           ? 'bg-emerald-500 text-slate-950'
                           : 'bg-[#0b0e14] text-slate-300 hover:bg-slate-800'
-                      }`}
+                        }`}
                     >
                       {name}
                     </button>
@@ -685,11 +745,10 @@ export const ScalesChordsMode: React.FC = () => {
                         setProgDrillActive(false);
                         setChordQuality(def.quality);
                       }}
-                      className={`rounded-lg py-1.5 text-[11px] font-semibold transition-colors ${
-                        !progDrillActive && chordQuality === def.quality
+                      className={`rounded-lg py-1.5 text-[11px] font-semibold transition-colors ${!progDrillActive && chordQuality === def.quality
                           ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                           : 'bg-[#0b0e14] text-slate-400 hover:text-slate-200'
-                      }`}
+                        }`}
                     >
                       {def.symbol || 'Maj'}
                     </button>
@@ -710,11 +769,10 @@ export const ScalesChordsMode: React.FC = () => {
                             setProgDrillActive(false);
                             setChordInversion(inv);
                           }}
-                          className={`flex-1 rounded-md py-1 font-medium ${
-                            chordInversion === inv
+                          className={`flex-1 rounded-md py-1 font-medium ${chordInversion === inv
                               ? 'bg-emerald-500/20 text-emerald-300'
                               : 'text-slate-400'
-                          }`}
+                            }`}
                         >
                           {label}
                         </button>
@@ -729,13 +787,12 @@ export const ScalesChordsMode: React.FC = () => {
                       <button
                         key={h}
                         onClick={() => setChordHand(h)}
-                        className={`rounded-md py-1 font-medium capitalize ${
-                          chordHand === h
+                        className={`rounded-md py-1 font-medium capitalize ${chordHand === h
                             ? h === 'left'
                               ? 'bg-indigo-500/25 text-indigo-300'
                               : 'bg-emerald-500/20 text-emerald-300'
                             : 'text-slate-400'
-                        }`}
+                          }`}
                       >
                         {h}
                       </button>
@@ -831,7 +888,20 @@ export const ScalesChordsMode: React.FC = () => {
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSmoothVoiceLeading((v) => !v)}
+                      className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${smoothVoiceLeading
+                          ? 'border-indigo-400/40 bg-indigo-500/20 text-indigo-200'
+                          : 'border-slate-700 bg-[#0b0e14] text-slate-400 hover:text-slate-200'
+                        }`}
+                      title="Automatically choose minimal-motion chord inversions and highlight common tones"
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                      Voice Leading
+                    </button>
+
                     <select
                       value={progId}
                       onChange={(e) => {
@@ -852,16 +922,27 @@ export const ScalesChordsMode: React.FC = () => {
                         setProgStepIdx(0);
                         setProgDrillActive((a) => !a);
                       }}
-                      className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                        progDrillActive
+                      className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${progDrillActive
                           ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
                           : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                      }`}
+                        }`}
                     >
                       {progDrillActive ? 'Stop Drill' : 'Start Drill'}
                     </button>
                   </div>
                 </div>
+
+                {smoothVoiceLeading &&
+                  voiceLedResult.rootPositionMotion > voiceLedResult.totalSemitoneMotion && (
+                    <div className="mb-3 flex items-center justify-between rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-3 py-1.5 text-[11px] text-indigo-200">
+                      <span>
+                        Smooth voice leading keeps your hand centered around Middle C by using compact inversions.
+                      </span>
+                      <span className="shrink-0 font-mono font-bold text-emerald-300">
+                        −{voiceLedResult.rootPositionMotion - voiceLedResult.totalSemitoneMotion} semitones hand motion
+                      </span>
+                    </div>
+                  )}
 
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   {progressionChords.map((item, idx) => {
@@ -875,16 +956,20 @@ export const ScalesChordsMode: React.FC = () => {
                           setProgStepIdx(idx);
                           pianoSynth.playChord(item.chord.midiNotes, 40, 1.0, true);
                         }}
-                        className={`rounded-xl border p-3 text-left transition-all ${
-                          isCurrent
+                        className={`rounded-xl border p-3 text-left transition-all ${isCurrent
                             ? 'border-amber-400 bg-amber-500/15 shadow-lg shadow-amber-500/10'
                             : isDone
                               ? 'border-emerald-500/40 bg-emerald-500/10'
                               : 'border-slate-800 bg-[#0b0e14] hover:border-slate-700'
-                        }`}
+                          }`}
                       >
-                        <div className="text-[10px] font-semibold uppercase text-slate-400">
-                          {item.roman}
+                        <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-400">
+                          <span>{item.roman}</span>
+                          {smoothVoiceLeading && (
+                            <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] text-indigo-300">
+                              {item.inversionLabel}
+                            </span>
+                          )}
                         </div>
                         <div className="mt-0.5 font-mono text-lg font-bold text-white">
                           {item.chord.symbol}
@@ -894,6 +979,11 @@ export const ScalesChordsMode: React.FC = () => {
                             .map((m) => pitchClassToName(midiToPitchClass(m)))
                             .join(' · ')}
                         </div>
+                        {smoothVoiceLeading && item.commonToneMidis.length > 0 && (
+                          <div className="mt-1.5 text-[10px] font-medium text-amber-300">
+                            Hold: {formatCommonTones(item.commonToneMidis)}
+                          </div>
+                        )}
                       </button>
                     );
                   })}
@@ -904,6 +994,276 @@ export const ScalesChordsMode: React.FC = () => {
                     Completed loops: <span className="font-mono font-bold">{progCompletedLoops}</span>
                   </div>
                 )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {subTab === 'circle' && (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Interactive SVG Circle of Fifths Wheel */}
+            <div className="flex flex-col items-center justify-between rounded-2xl border border-slate-800 bg-[#131823] p-5 lg:col-span-5">
+              <div className="mb-2 flex w-full items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-bold text-white">Interactive Circle of Fifths</h2>
+                  <p className="text-[11px] text-slate-400">
+                    Click any outer Major or inner Minor key to hear &amp; explore its harmony.
+                  </p>
+                </div>
+                <div className="flex rounded-lg border border-slate-800 bg-[#0b0e14] p-0.5 text-[10px]">
+                  {(['major', 'minor'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        setCircleMode(m);
+                        setActiveDiatonicIdx(0);
+                      }}
+                      className={`rounded-md px-2 py-1 font-semibold capitalize ${circleMode === m
+                          ? 'bg-indigo-500/25 text-indigo-200'
+                          : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <svg
+                viewBox="0 0 320 320"
+                className="my-2 h-72 w-72 select-none"
+                role="img"
+                aria-label="Interactive Circle of Fifths"
+              >
+                <circle cx="160" cy="160" r="144" fill="#0b0e14" stroke="#1e293b" strokeWidth="1.5" />
+                <circle cx="160" cy="160" r="92" fill="#0e131e" stroke="#1e293b" strokeWidth="1.2" />
+                <circle cx="160" cy="160" r="46" fill="#131823" stroke="#334155" strokeWidth="1.2" />
+
+                {CIRCLE_OF_FIFTHS.map((k) => {
+                  const angleRad = ((k.index * 30 - 90) * Math.PI) / 180;
+                  const majorX = 160 + Math.cos(angleRad) * 118;
+                  const majorY = 160 + Math.sin(angleRad) * 118;
+                  const minorX = 160 + Math.cos(angleRad) * 69;
+                  const minorY = 160 + Math.sin(angleRad) * 69;
+                  const isSelected = k.rootPc === selectedCircleKey.rootPc;
+
+                  return (
+                    <g key={k.index}>
+                      {/* Outer Major Node */}
+                      <g
+                        className="cursor-pointer"
+                        onClick={() => {
+                          setCircleRootPc(k.rootPc);
+                          setCircleMode('major');
+                          setActiveDiatonicIdx(0);
+                          const tonic = buildChord(k.rootPc, 'maj', 4, 0);
+                          pianoSynth.playChord(tonic.midiNotes, 35, 1.0, true);
+                        }}
+                      >
+                        <circle
+                          cx={majorX}
+                          cy={majorY}
+                          r={isSelected && circleMode === 'major' ? 22 : 19}
+                          fill={isSelected && circleMode === 'major' ? '#10b981' : isSelected ? '#1e293b' : '#131823'}
+                          stroke={isSelected ? '#34d399' : '#334155'}
+                          strokeWidth={isSelected ? 2 : 1.2}
+                        />
+                        <text
+                          x={majorX}
+                          y={majorY + 4}
+                          textAnchor="middle"
+                          fill={isSelected && circleMode === 'major' ? '#020617' : '#f1f5f9'}
+                          fontSize={k.majorLabel.length > 3 ? 9 : 12}
+                          fontFamily="JetBrains Mono, monospace"
+                          fontWeight="700"
+                        >
+                          {k.majorLabel}
+                        </text>
+                      </g>
+
+                      {/* Inner Relative Minor Node */}
+                      <g
+                        className="cursor-pointer"
+                        onClick={() => {
+                          setCircleRootPc(k.rootPc);
+                          setCircleMode('minor');
+                          setActiveDiatonicIdx(0);
+                          const tonic = buildChord(k.relativeMinorPc, 'min', 4, 0);
+                          pianoSynth.playChord(tonic.midiNotes, 35, 1.0, true);
+                        }}
+                      >
+                        <circle
+                          cx={minorX}
+                          cy={minorY}
+                          r={isSelected && circleMode === 'minor' ? 16 : 13.5}
+                          fill={isSelected && circleMode === 'minor' ? '#818cf8' : '#0b0e14'}
+                          stroke={isSelected ? '#a5b4fc' : '#334155'}
+                          strokeWidth={isSelected ? 1.8 : 1}
+                        />
+                        <text
+                          x={minorX}
+                          y={minorY + 3.5}
+                          textAnchor="middle"
+                          fill={isSelected && circleMode === 'minor' ? '#020617' : '#94a3b8'}
+                          fontSize={k.relativeMinorLabel.length > 4 ? 7.5 : 9.5}
+                          fontFamily="JetBrains Mono, monospace"
+                          fontWeight="600"
+                        >
+                          {k.relativeMinorLabel.split(' ')[0]}
+                        </text>
+                      </g>
+                    </g>
+                  );
+                })}
+
+                {/* Center Key Signature Readout */}
+                <text
+                  x="160"
+                  y="156"
+                  textAnchor="middle"
+                  fill="#ffffff"
+                  fontSize="16"
+                  fontFamily="JetBrains Mono, monospace"
+                  fontWeight="800"
+                >
+                  {circleMode === 'major'
+                    ? selectedCircleKey.majorLabel.split(' ')[0]
+                    : selectedCircleKey.relativeMinorLabel.split(' ')[0]}
+                </text>
+                <text
+                  x="160"
+                  y="174"
+                  textAnchor="middle"
+                  fill="#94a3b8"
+                  fontSize="10"
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  {selectedCircleKey.accidentalLabel}
+                </text>
+              </svg>
+
+              <p className="text-center text-[11px] text-slate-400">
+                {getKeyRelationshipSummary(selectedCircleKey)}
+              </p>
+            </div>
+
+            {/* Key Signature + 7 Diatonic Chords Explorer */}
+            <div className="flex flex-col justify-between space-y-4 rounded-2xl border border-slate-800 bg-[#131823] p-5 lg:col-span-7">
+              <div>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl font-bold text-white">
+                      {circleMode === 'major'
+                        ? `${selectedCircleKey.majorLabel} Major`
+                        : `${selectedCircleKey.relativeMinorLabel} (Natural Minor)`}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      Key Signature: <strong className="text-slate-200">{selectedCircleKey.accidentalLabel}</strong>
+                      {selectedCircleKey.accidentalNotes.length > 0
+                        ? ` (${selectedCircleKey.accidentalNotes.join(', ')})`
+                        : ' (All natural white keys)'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScaleRoot(
+                          circleMode === 'major'
+                            ? selectedCircleKey.rootPc
+                            : selectedCircleKey.relativeMinorPc
+                        );
+                        setScaleType(circleMode === 'major' ? 'major' : 'natural_minor');
+                        setSubTab('scales');
+                      }}
+                      className="rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                    >
+                      Practice Scale →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChordRoot(selectedCircleKey.rootPc);
+                        setSubTab('chords');
+                      }}
+                      className="rounded-xl border border-indigo-400/30 bg-indigo-500/15 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25"
+                    >
+                      Drill Progressions →
+                    </button>
+                  </div>
+                </div>
+
+                {/* Staff Preview of Selected Diatonic Chord */}
+                <div className="mt-4 rounded-xl border border-slate-800 bg-[#0b0e14] p-2">
+                  <GrandStaffSvg
+                    mode="treble"
+                    keySignature={selectedCircleKey.staffKeySigId ?? 'C'}
+                    notes={[]}
+                    liveStackMidis={circleDiatonicChords[activeDiatonicIdx]?.chord.midiNotes ?? []}
+                    compact
+                  />
+                </div>
+
+                {/* 7 Diatonic Chords Grid color-coded by Harmonic Function */}
+                <div className="mt-4">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                      7 Diatonic Chords in This Key (Click to Hear)
+                    </span>
+                    <div className="flex items-center gap-3 text-[10px]">
+                      <span className="flex items-center gap-1 text-emerald-300">
+                        <span className="h-2 w-2 rounded-full bg-emerald-400" /> Tonic
+                      </span>
+                      <span className="flex items-center gap-1 text-sky-300">
+                        <span className="h-2 w-2 rounded-full bg-sky-400" /> Subdominant
+                      </span>
+                      <span className="flex items-center gap-1 text-amber-300">
+                        <span className="h-2 w-2 rounded-full bg-amber-400" /> Dominant
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+                    {circleDiatonicChords.map((dc, idx) => {
+                      const active = idx === activeDiatonicIdx;
+                      const fnRing =
+                        dc.harmonicFunction === 'tonic'
+                          ? active
+                            ? 'border-emerald-400 bg-emerald-500/20'
+                            : 'border-emerald-500/25 bg-[#0b0e14] hover:border-emerald-400/50'
+                          : dc.harmonicFunction === 'subdominant'
+                            ? active
+                              ? 'border-sky-400 bg-sky-500/20'
+                              : 'border-sky-500/25 bg-[#0b0e14] hover:border-sky-400/50'
+                            : active
+                              ? 'border-amber-400 bg-amber-500/20'
+                              : 'border-amber-500/25 bg-[#0b0e14] hover:border-amber-400/50';
+                      return (
+                        <button
+                          key={`${dc.roman}-${dc.degree}`}
+                          type="button"
+                          onClick={() => {
+                            setActiveDiatonicIdx(idx);
+                            pianoSynth.playChord(dc.chord.midiNotes, 30, 1.1, true);
+                          }}
+                          className={`flex flex-col items-center rounded-xl border p-2.5 text-center transition-all ${fnRing}`}
+                        >
+                          <span className="text-[10px] font-bold text-slate-400">{dc.roman}</span>
+                          <span className="mt-0.5 font-mono text-sm font-bold text-white">
+                            {dc.chord.symbol}
+                          </span>
+                          <span className="mt-1 font-mono text-[9px] text-slate-400">
+                            {dc.chord.midiNotes
+                              .map((m) => pitchClassToName(midiToPitchClass(m), selectedCircleKey.preferFlats))
+                              .join(' ')}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
           </div>

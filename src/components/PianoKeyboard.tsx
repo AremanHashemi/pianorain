@@ -3,6 +3,18 @@ import { ChevronDown, ChevronUp, Keyboard } from 'lucide-react';
 import { getKeyLayout, KEYBOARD_RANGES, midiToNoteName, midiToPitchClass } from '../music/notes';
 import { MIDI_TO_COMPUTER_KEY, usePiano } from '../store/PianoContext';
 
+function computePointerVelocity(e: React.PointerEvent, baseBias = 0): number {
+  const rect = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect();
+  let vel = 0.78;
+  if (rect && rect.height > 8) {
+    // Top of key near felt rail = softer (0.50), bottom tip = stronger (0.94)
+    const ratio = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    vel = 0.5 + ratio * 0.44;
+  }
+  const humanize = (Math.random() - 0.5) * 0.05;
+  return Math.max(0.35, Math.min(0.98, vel + baseBias + humanize));
+}
+
 export const PianoKeyboard: React.FC = () => {
   const {
     mode,
@@ -17,6 +29,9 @@ export const PianoKeyboard: React.FC = () => {
     showComputerKeys,
     keyboardCollapsed,
     setKeyboardCollapsed,
+    sustainActive,
+    sustainLatched,
+    setSustainLatched,
     triggerNoteOn,
     triggerNoteOff,
   } = usePiano();
@@ -30,7 +45,7 @@ export const PianoKeyboard: React.FC = () => {
   const handlePointerDown = (midi: number, e: React.PointerEvent) => {
     e.preventDefault();
     pointerActiveMidiRef.current = midi;
-    triggerNoteOn(midi, 0.8, 'pointer');
+    triggerNoteOn(midi, computePointerVelocity(e), 'pointer');
   };
 
   const handlePointerEnter = (midi: number, e: React.PointerEvent) => {
@@ -38,7 +53,7 @@ export const PianoKeyboard: React.FC = () => {
     if (pointerActiveMidiRef.current !== null && pointerActiveMidiRef.current !== midi) {
       triggerNoteOff(pointerActiveMidiRef.current, 'pointer');
       pointerActiveMidiRef.current = midi;
-      triggerNoteOn(midi, 0.78, 'pointer');
+      triggerNoteOn(midi, computePointerVelocity(e, -0.04), 'pointer');
     }
   };
 
@@ -85,6 +100,7 @@ export const PianoKeyboard: React.FC = () => {
   }
 
   const showHideTab = mode === 'daily-guide' || mode === 'progress';
+  const showSustainTab = mode !== 'falling-notes';
 
   return (
     <div
@@ -94,6 +110,28 @@ export const PianoKeyboard: React.FC = () => {
       role="region"
       aria-label="Interactive Piano Keyboard"
     >
+      {/* Floating Sustain Pedal toggle on non-waterfall modes (hold Space or MIDI CC64 anytime) */}
+      {showSustainTab && (
+        <button
+          type="button"
+          onClick={() => setSustainLatched(!sustainLatched)}
+          aria-pressed={sustainActive}
+          className={`absolute -top-6 left-3 z-20 inline-flex items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-[10px] font-medium backdrop-blur transition-colors ${
+            sustainActive
+              ? 'border-amber-400/40 bg-amber-500/20 text-amber-200'
+              : 'border-white/[0.1] bg-[#0c0f17]/95 text-slate-400 hover:text-slate-100'
+          }`}
+          title="Toggle Sustain (Damper) Pedal — or hold Spacebar / press USB MIDI pedal"
+        >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              sustainActive ? 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.9)]' : 'bg-slate-600'
+            }`}
+          />
+          Sustain{sustainActive ? ' On' : ''}
+        </button>
+      )}
+
       {/* Subtle Hide Piano tab only on reading/dashboard modes (never in Falling Notes or play modes) */}
       {showHideTab && (
         <button
@@ -107,8 +145,14 @@ export const PianoKeyboard: React.FC = () => {
         </button>
       )}
 
-      {/* Flush Acoustic Crimson Felt Rail */}
-      <div className="h-[3px] w-full shrink-0 bg-gradient-to-r from-rose-950 via-red-800/90 to-rose-950" />
+      {/* Flush Acoustic Crimson Felt Rail (warms to amber when sustain pedal is held) */}
+      <div
+        className={`h-[3px] w-full shrink-0 transition-colors duration-150 ${
+          sustainActive
+            ? 'bg-gradient-to-r from-amber-700 via-amber-400 to-amber-700 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
+            : 'bg-gradient-to-r from-rose-950 via-red-800/90 to-rose-950'
+        }`}
+      />
 
       <div className="relative min-h-0 flex-1 w-full">
         {/* White Keys */}

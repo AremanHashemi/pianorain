@@ -151,4 +151,44 @@ describe('PianoRain App Integration', () => {
     expect(screen.queryByText('Song Library')).toBeNull();
     expect(screen.getByRole('button', { name: /Exit Zen/i })).toBeTruthy();
   });
+
+  it('supports Ear Training studio, Circle of Fifths, Voice Leading, and adaptive Sight-Reading controls', () => {
+    render(<App />);
+
+    // 1. Ear Training Studio (Phase 2)
+    fireEvent.click(screen.getByRole('button', { name: /Ear Training/i }));
+    expect(screen.getByText('Ear Training & Audiation Studio')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Replay Prompt/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Chord Color/i }));
+    expect(screen.getByText(/Chord Quality Recognition/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Scale Degrees/i }));
+    expect(screen.getByText(/Scale Degree in/i)).toBeTruthy();
+
+    // 2. Circle of Fifths & Smooth Voice Leading (Phase 4)
+    fireEvent.click(screen.getByRole('button', { name: /Scales & Chords/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Chords & Progressions/i }));
+    const voiceLeadingBtn = screen.getByRole('button', { name: /Voice Leading/i });
+    expect(voiceLeadingBtn).toBeTruthy();
+    fireEvent.click(voiceLeadingBtn);
+    fireEvent.click(voiceLeadingBtn);
+
+    fireEvent.click(screen.getByRole('button', { name: /Circle of Fifths/i }));
+    expect(screen.getByRole('img', { name: 'Interactive Circle of Fifths' })).toBeTruthy();
+    expect(screen.getByText(/7 Diatonic Chords in/i)).toBeTruthy();
+
+    // 3. Adaptive Sight-Reading Patterns & Landmarks (Phase 3)
+    fireEvent.click(screen.getByRole('button', { name: /Sight-Reading/i }));
+    expect(screen.getByRole('button', { name: /Adaptive SRS/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Melodic Contour/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Chord Shapes/i }));
+    const landmarksBtn = screen.getByRole('button', { name: /Landmarks/i });
+    expect(landmarksBtn).toBeTruthy();
+    fireEvent.click(landmarksBtn);
+
+    // 4. Falling Notes Live Harmony Overlay toggle (Phase 1)
+    fireEvent.click(screen.getByRole('button', { name: /Falling Notes/i }));
+    const chordsBtn = screen.getByRole('button', { name: /^Chords$/i });
+    expect(chordsBtn).toBeTruthy();
+    fireEvent.click(chordsBtn);
+  });
 });

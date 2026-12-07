@@ -9,6 +9,7 @@ import {
   Cloud,
   CloudOff,
   Compass,
+  Ear,
   Flame,
   HardDrive,
   LogIn,
@@ -18,6 +19,7 @@ import {
   Target,
   Trophy,
 } from 'lucide-react';
+import { getDueSrsCards } from '../../learning/srsEngine';
 import { CHORD_PROGRESSIONS } from '../../music/chords';
 import { getRankForXp, getRecentDateKeys, getTodayDateKey } from '../../music/curriculum';
 import { midiToNoteName, pitchClassToName } from '../../music/notes';
@@ -62,6 +64,12 @@ const MODE_META: Record<
     badgeClass: 'bg-amber-500/15 text-amber-300',
     icon: BookOpen,
   },
+  'ear-training': {
+    label: 'Ear Training',
+    barColor: 'bg-teal-400',
+    badgeClass: 'bg-teal-500/15 text-teal-300',
+    icon: Ear,
+  },
   'daily-guide': {
     label: 'Daily Guide',
     barColor: 'bg-sky-400',
@@ -84,6 +92,8 @@ export const ProgressDashboardMode: React.FC = () => {
     allSongs,
     sightReadingStats,
     scalesChordsStats,
+    earTrainingStats,
+    srsCards,
     practiceSessions,
     openSongInTrainer,
     setMode,
@@ -118,6 +128,7 @@ export const ProgressDashboardMode: React.FC = () => {
       'falling-notes': { sec: 0, sessions: 0 },
       'scales-chords': { sec: 0, sessions: 0 },
       'sight-reading': { sec: 0, sessions: 0 },
+      'ear-training': { sec: 0, sessions: 0 },
       'daily-guide': { sec: 0, sessions: 0 },
       'free-play': { sec: 0, sessions: 0 },
     };
@@ -142,6 +153,34 @@ export const ProgressDashboardMode: React.FC = () => {
     const avgAccuracy = accuracyCount > 0 ? Math.round(accuracySum / accuracyCount) : null;
     return { totalSec, last7Sec, avgAccuracy, byDate, byMode };
   }, [practiceSessions, last7Set]);
+
+  const fluencySummary = useMemo(() => {
+    const dueCards = getDueSrsCards(srsCards, Date.now(), 50);
+    const allCards = Object.values(srsCards);
+    const rxCards = allCards.filter((c) => typeof c.avgReactionMs === 'number');
+    const avgReactionMs =
+      rxCards.length > 0
+        ? Math.round(rxCards.reduce((s, c) => s + (c.avgReactionMs ?? 0), 0) / rxCards.length)
+        : null;
+
+    let earHits = 0;
+    let earTotal = 0;
+    for (const stat of Object.values(earTrainingStats)) {
+      earHits += stat.hits;
+      earTotal += stat.hits + stat.misses;
+    }
+    const earAcc = earTotal > 0 ? Math.round((earHits / earTotal) * 100) : null;
+    const masteredCards = allCards.filter((c) => c.repetitions >= 3 && c.lastQuality >= 4).length;
+
+    return {
+      dueCount: dueCards.length,
+      trackedCount: allCards.length,
+      masteredCards,
+      avgReactionMs,
+      earAcc,
+      earTotal,
+    };
+  }, [srsCards, earTrainingStats]);
 
   const masteredScales = useMemo(
     () =>
@@ -636,6 +675,68 @@ export const ProgressDashboardMode: React.FC = () => {
                 ))}
               </div>
             )}
+          </div>
+        </div>
+
+        {/* Learning Fluency & Spaced Repetition Card */}
+        <div className="rounded-2xl border border-slate-800 bg-[#131823] p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-300">
+              <Ear className="h-4 w-4 text-teal-400" />
+              Audiation &amp; Spaced-Repetition Fluency
+            </h2>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setMode('ear-training')}
+                className="text-[11px] font-medium text-teal-300 hover:underline"
+              >
+                Open Ear Training
+              </button>
+              <span className="text-slate-600">·</span>
+              <button
+                type="button"
+                onClick={() => setMode('sight-reading')}
+                className="text-[11px] font-medium text-emerald-300 hover:underline"
+              >
+                Adaptive Sight-Reading
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-slate-800 bg-[#0b0e14] p-3">
+              <div className="text-[10px] text-slate-400">Due SRS Reviews</div>
+              <div className="mt-1 font-mono text-xl font-bold text-amber-300">
+                {fluencySummary.dueCount}
+              </div>
+              <div className="text-[10px] text-slate-500">
+                of {fluencySummary.trackedCount} tracked items
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-[#0b0e14] p-3">
+              <div className="text-[10px] text-slate-400">Long-Term Mastered</div>
+              <div className="mt-1 font-mono text-xl font-bold text-emerald-400">
+                {fluencySummary.masteredCards}
+              </div>
+              <div className="text-[10px] text-slate-500">3+ fluent recalls</div>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-[#0b0e14] p-3">
+              <div className="text-[10px] text-slate-400">Avg Recall Speed</div>
+              <div className="mt-1 font-mono text-xl font-bold text-sky-300">
+                {fluencySummary.avgReactionMs !== null ? `${fluencySummary.avgReactionMs}ms` : '—'}
+              </div>
+              <div className="text-[10px] text-slate-500">Target: &lt; 900ms</div>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-[#0b0e14] p-3">
+              <div className="text-[10px] text-slate-400">Ear Training Accuracy</div>
+              <div className="mt-1 font-mono text-xl font-bold text-teal-300">
+                {fluencySummary.earAcc !== null ? `${fluencySummary.earAcc}%` : '—'}
+              </div>
+              <div className="text-[10px] text-slate-500">
+                {fluencySummary.earTotal} prompt{fluencySummary.earTotal === 1 ? '' : 's'} completed
+              </div>
+            </div>
           </div>
         </div>
 

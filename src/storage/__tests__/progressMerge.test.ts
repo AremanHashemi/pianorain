@@ -251,4 +251,82 @@ describe('progressMerge & migration', () => {
     const hugePayload = ' '.repeat(MAX_BACKUP_JSON_BYTES + 1);
     expect(() => parseProgressBackupJson(hugePayload)).toThrow(/size limit/i);
   });
+
+  it('sanitizes and deterministically merges earTrainingStats and srsCards without prototype pollution', () => {
+    const local = createEmptyAccountProgress(1000);
+    local.earTrainingStats['ear:interval:7'] = {
+      hits: 8,
+      misses: 2,
+      lastPracticedAt: 1000,
+    };
+    local.srsCards['sr:treble:60'] = {
+      id: 'sr:treble:60',
+      kind: 'sight-reading',
+      label: 'C4 (Treble)',
+      easeFactor: 2.5,
+      intervalDays: 3,
+      repetitions: 2,
+      dueAt: 5000,
+      avgReactionMs: 780,
+      lastQuality: 5,
+    };
+
+    const remote = createEmptyAccountProgress(1200);
+    remote.earTrainingStats['ear:interval:7'] = {
+      hits: 11,
+      misses: 1,
+      lastPracticedAt: 900,
+    };
+    remote.earTrainingStats['ear:chord:min'] = {
+      hits: 5,
+      misses: 3,
+      lastPracticedAt: 1200,
+    };
+    remote.srsCards['sr:treble:60'] = {
+      id: 'sr:treble:60',
+      kind: 'sight-reading',
+      label: 'C4 (Treble)',
+      easeFactor: 2.6,
+      intervalDays: 7,
+      repetitions: 3,
+      dueAt: 9000,
+      avgReactionMs: 650,
+      lastQuality: 5,
+    };
+
+    const merged = mergeAccountProgress(local, remote, '2026-12-07');
+    expect(merged.earTrainingStats['ear:interval:7']).toEqual({
+      hits: 11,
+      misses: 2,
+      lastPracticedAt: 1000,
+    });
+    expect(merged.earTrainingStats['ear:chord:min']?.hits).toBe(5);
+    expect(merged.srsCards['sr:treble:60']?.repetitions).toBe(3);
+    expect(merged.srsCards['sr:treble:60']?.dueAt).toBe(9000);
+
+    // Idempotent re-merge
+    const mergedAgain = mergeAccountProgress(merged, remote, '2026-12-07');
+    expect(mergedAgain.earTrainingStats).toEqual(merged.earTrainingStats);
+    expect(mergedAgain.srsCards).toEqual(merged.srsCards);
+
+    // Rejects prototype-polluting keys and clamps out-of-range fields
+    const dirty = JSON.parse(
+      JSON.stringify({
+        earTrainingStats: JSON.parse(
+          '{"__proto__":{"hits":5},"ear:interval:4":{"hits":9999999,"misses":-3,"lastPracticedAt":100}}'
+        ),
+        srsCards: JSON.parse(
+          '{"constructor":{"id":"bad"},"sr:treble:64":{"id":"sr:treble:64","kind":"sight-reading","label":"E4","easeFactor":99,"intervalDays":999,"repetitions":5,"dueAt":100,"lastQuality":9}}'
+        ),
+      })
+    );
+    const clean = sanitizeAccountProgress(dirty);
+    expect(Object.prototype.hasOwnProperty.call(clean.earTrainingStats, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(clean.srsCards, 'constructor')).toBe(false);
+    expect(clean.earTrainingStats['ear:interval:4']?.hits).toBe(1_000_000);
+    expect(clean.earTrainingStats['ear:interval:4']?.misses).toBe(0);
+    expect(clean.srsCards['sr:treble:64']?.easeFactor).toBe(2.8);
+    expect(clean.srsCards['sr:treble:64']?.intervalDays).toBe(365);
+    expect(clean.srsCards['sr:treble:64']?.lastQuality).toBe(5);
+  });
 });
