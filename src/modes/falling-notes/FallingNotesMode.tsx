@@ -6,22 +6,18 @@ import {
   Hand,
   Headphones,
   ListMusic,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   Repeat,
   RotateCcw,
   Trash2,
   Trophy,
-  Upload,
   X,
 } from 'lucide-react';
 import { pianoSynth } from '../../audio/pianoSynth';
-import {
-  MAX_MIDI_FILE_BYTES,
-  parseMidiToSong,
-  type SongDifficulty,
-  type SongNote,
-} from '../../music/midiParser';
+import type { SongDifficulty, SongNote } from '../../music/midiParser';
 import { midiToNoteName } from '../../music/notes';
 import { usePiano, type KeyboardKeyHint } from '../../store/PianoContext';
 import { WaterfallCanvas } from './WaterfallCanvas';
@@ -48,7 +44,6 @@ export const FallingNotesMode: React.FC = () => {
     allSongs,
     selectedSongId,
     setSelectedSongId,
-    addCustomSong,
     removeCustomSong,
     songScores,
     recordSongScore,
@@ -73,6 +68,7 @@ export const FallingNotesMode: React.FC = () => {
   );
 
   const [libraryOpen, setLibraryOpen] = useState(true);
+  const [zenMode, setZenMode] = useState(false);
   const [difficultyFilter, setDifficultyFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [practiceStyle, setPracticeStyle] = useState<PracticeStyle>('wait');
@@ -550,24 +546,6 @@ export const FallingNotesMode: React.FC = () => {
     syncHintsForCurrentTime();
   };
 
-  const handleQuickMidiUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > MAX_MIDI_FILE_BYTES) {
-      e.target.value = '';
-      return;
-    }
-    try {
-      const buf = await file.arrayBuffer();
-      const parsed = parseMidiToSong(buf, { title: file.name.replace(/\.(mid|midi)$/i, '') });
-      addCustomSong(parsed);
-      setSelectedSongId(parsed.id);
-    } catch {
-      // ignore invalid file
-    }
-    e.target.value = '';
-  };
-
   const filteredSongs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allSongs.filter((s) => {
@@ -603,23 +581,30 @@ export const FallingNotesMode: React.FC = () => {
       {/* Main Full-Width Trainer Stage (matches PianoKeyboard 100% horizontally!) */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* Practice Transport Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#121723] px-3 py-2">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0c0f17]/95 px-3.5 py-2 backdrop-blur-md transition-opacity ${
+            zenMode ? 'opacity-70 hover:opacity-100' : ''
+          }`}
+        >
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => setLibraryOpen((o) => !o)}
-              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${libraryOpen
-                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                  : 'border-slate-700 bg-slate-800/60 text-slate-300 hover:text-white'
+            {!zenMode && (
+              <button
+                onClick={() => setLibraryOpen((o) => !o)}
+                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                  libraryOpen
+                    ? 'border-emerald-400/35 bg-emerald-400/15 text-emerald-200'
+                    : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
                 }`}
-              title="Toggle Song Library"
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Songs</span>
-            </button>
+                title="Toggle Song Library"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Songs</span>
+              </button>
+            )}
 
             <button
               onClick={togglePlay}
-              className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 shadow-sm shadow-emerald-500/20 hover:bg-emerald-400"
+              className="flex items-center gap-1.5 rounded-full bg-emerald-400 px-4 py-1.5 text-xs font-bold text-slate-950 shadow-sm shadow-emerald-400/20 transition-colors hover:bg-emerald-300"
             >
               {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               {isPlaying ? 'Pause' : 'Play'}
@@ -627,7 +612,7 @@ export const FallingNotesMode: React.FC = () => {
 
             <button
               onClick={() => resetSongState(-1.2, false)}
-              className="rounded-lg border border-slate-700 bg-slate-800/70 p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
+              className="rounded-full border border-white/[0.1] bg-white/[0.04] p-1.5 text-slate-300 transition-colors hover:bg-white/[0.09] hover:text-white"
               title="Restart Song"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -641,10 +626,10 @@ export const FallingNotesMode: React.FC = () => {
             </div>
           </div>
 
-          {/* Practice Style + Hand + Speed + Loop */}
+          {/* Practice Style + Hand + Speed + Loop + Zen */}
           <div className="flex flex-wrap items-center gap-2">
             {/* Style Switcher */}
-            <div className="flex items-center rounded-lg border border-slate-800 bg-[#0b0e14] p-0.5 text-[11px]">
+            <div className="flex items-center rounded-full border border-white/[0.08] bg-[#080a0f] p-0.5 text-[11px]">
               {(
                 [
                   { id: 'wait', label: 'Wait Mode' },
@@ -655,10 +640,11 @@ export const FallingNotesMode: React.FC = () => {
                 <button
                   key={opt.id}
                   onClick={() => handlePracticeStyleChange(opt.id)}
-                  className={`flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors ${practiceStyle === opt.id
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : 'text-slate-400 hover:text-slate-200'
-                    }`}
+                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-medium transition-colors ${
+                    practiceStyle === opt.id
+                      ? 'bg-emerald-400/18 text-emerald-200'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
                 >
                   {opt.id === 'listen' && <Headphones className="h-3 w-3" />}
                   {opt.label}
@@ -666,96 +652,126 @@ export const FallingNotesMode: React.FC = () => {
               ))}
             </div>
 
-            {/* Hand Isolation */}
-            <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0b0e14] p-0.5 text-[11px]">
-              <Hand className="ml-1.5 h-3 w-3 text-slate-500" />
-              {(['both', 'right', 'left'] as HandFilter[]).map((h) => (
-                <button
-                  key={h}
-                  onClick={() => setHandFilter(h)}
-                  className={`rounded-md px-2 py-1 font-medium capitalize transition-colors ${handFilter === h
-                    ? h === 'left'
-                      ? 'bg-indigo-500/25 text-indigo-300'
-                      : 'bg-emerald-500/20 text-emerald-300'
-                    : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                >
-                  {h}
-                </button>
-              ))}
-            </div>
+            {!zenMode && (
+              <>
+                {/* Hand Isolation */}
+                <div className="flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#080a0f] p-0.5 text-[11px]">
+                  <Hand className="ml-1.5 h-3 w-3 text-slate-500" />
+                  {(['both', 'right', 'left'] as HandFilter[]).map((h) => (
+                    <button
+                      key={h}
+                      onClick={() => setHandFilter(h)}
+                      className={`rounded-full px-2 py-1 font-medium capitalize transition-colors ${
+                        handFilter === h
+                          ? h === 'left'
+                            ? 'bg-indigo-400/22 text-indigo-200'
+                            : 'bg-emerald-400/18 text-emerald-200'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {h}
+                    </button>
+                  ))}
+                </div>
 
-            {/* Speed Control */}
-            <div className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0b0e14] px-2.5 py-1 text-[11px]">
-              <Gauge className="h-3.5 w-3.5 text-slate-400" />
+                {/* Speed Control */}
+                <div className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#080a0f] px-3 py-1 text-[11px]">
+                  <Gauge className="h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="range"
+                    min={0.25}
+                    max={1.5}
+                    step={0.05}
+                    value={tempoScale}
+                    onChange={(e) => setTempoScale(parseFloat(e.target.value))}
+                    className="w-16"
+                    title="Playback Speed"
+                  />
+                  <span className="w-16 font-mono text-[10px] text-slate-300">
+                    {Math.round(tempoScale * 100)}% ({effectiveBpm})
+                  </span>
+                </div>
+
+                {/* A-B Loop Controls */}
+                <div className="flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#080a0f] px-2 py-0.5 text-[10px]">
+                  <Repeat className={`h-3 w-3 ${loopRange ? 'text-amber-300' : 'text-slate-500'}`} />
+                  <button
+                    onClick={() => setLoopA(Math.max(0, currentTimeRef.current))}
+                    className={`rounded-full px-1.5 py-0.5 font-mono font-semibold ${
+                      loopA !== null ? 'bg-amber-400/20 text-amber-200' : 'text-slate-400 hover:text-white'
+                    }`}
+                    title="Set Loop Start (A)"
+                  >
+                    A
+                  </button>
+                  <button
+                    onClick={() => setLoopB(Math.max((loopA ?? 0) + 1, currentTimeRef.current))}
+                    className={`rounded-full px-1.5 py-0.5 font-mono font-semibold ${
+                      loopB !== null ? 'bg-amber-400/20 text-amber-200' : 'text-slate-400 hover:text-white'
+                    }`}
+                    title="Set Loop End (B)"
+                  >
+                    B
+                  </button>
+                  {(loopA !== null || loopB !== null) && (
+                    <button
+                      onClick={() => {
+                        setLoopA(null);
+                        setLoopB(null);
+                      }}
+                      className="rounded px-1 text-slate-500 hover:text-rose-300"
+                      title="Clear A-B Loop"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+
+            {/* Zen Practice Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                setZenMode((prev) => {
+                  const next = !prev;
+                  if (next) setLibraryOpen(false);
+                  return next;
+                });
+              }}
+              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                zenMode
+                  ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
+                  : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
+              }`}
+              title={zenMode ? 'Exit Zen Mode' : 'Distraction-free Zen Practice Mode'}
+            >
+              {zenMode ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+              <span className="hidden sm:inline">{zenMode ? 'Exit Zen' : 'Zen'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Timeline Scrubber (hidden in Zen Mode for maximum vertical stage) */}
+        {!zenMode && (
+          <div className="flex items-center gap-3 border-b border-white/[0.06] bg-[#090c13] px-4 py-1.5 text-[11px]">
+            <span className="w-9 font-mono text-slate-400">{formatTime(displayTime)}</span>
+            <div className="relative flex flex-1 items-center">
               <input
                 type="range"
-                min={0.25}
-                max={1.5}
+                min={-1.2}
+                max={Math.max(1, song.duration + 0.5)}
                 step={0.05}
-                value={tempoScale}
-                onChange={(e) => setTempoScale(parseFloat(e.target.value))}
-                className="w-16"
-                title="Playback Speed"
+                value={displayTime}
+                onChange={(e) => handleSeek(parseFloat(e.target.value))}
+                className="w-full"
               />
-              <span className="w-16 font-mono text-[10px] text-slate-300">
-                {Math.round(tempoScale * 100)}% ({effectiveBpm})
-              </span>
             </div>
-
-            {/* A-B Loop Controls */}
-            <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0b0e14] px-1.5 py-0.5 text-[10px]">
-              <Repeat className={`h-3 w-3 ${loopRange ? 'text-amber-400' : 'text-slate-500'}`} />
-              <button
-                onClick={() => setLoopA(Math.max(0, currentTimeRef.current))}
-                className={`rounded px-1.5 py-0.5 font-mono font-semibold ${loopA !== null ? 'bg-amber-500/20 text-amber-300' : 'text-slate-400 hover:text-white'
-                  }`}
-                title="Set Loop Start (A)"
-              >
-                A
-              </button>
-              <button
-                onClick={() => setLoopB(Math.max((loopA ?? 0) + 1, currentTimeRef.current))}
-                className={`rounded px-1.5 py-0.5 font-mono font-semibold ${loopB !== null ? 'bg-amber-500/20 text-amber-300' : 'text-slate-400 hover:text-white'
-                  }`}
-                title="Set Loop End (B)"
-              >
-                B
-              </button>
-              {(loopA !== null || loopB !== null) && (
-                <button
-                  onClick={() => {
-                    setLoopA(null);
-                    setLoopB(null);
-                  }}
-                  className="rounded px-1 text-slate-500 hover:text-rose-300"
-                  title="Clear A-B Loop"
-                >
-                  ×
-                </button>
-              )}
-            </div>
+            <span className="w-9 text-right font-mono text-slate-400">
+              {formatTime(song.duration)}
+            </span>
           </div>
-        </div>
-
-        {/* Timeline Scrubber */}
-        <div className="flex items-center gap-3 border-b border-slate-800/70 bg-[#0e121b] px-4 py-1.5 text-[11px]">
-          <span className="w-9 font-mono text-slate-400">{formatTime(displayTime)}</span>
-          <div className="relative flex flex-1 items-center">
-            <input
-              type="range"
-              min={-1.2}
-              max={Math.max(1, song.duration + 0.5)}
-              step={0.05}
-              value={displayTime}
-              onChange={(e) => handleSeek(parseFloat(e.target.value))}
-              className="w-full"
-            />
-          </div>
-          <span className="w-9 text-right font-mono text-slate-400">
-            {formatTime(song.duration)}
-          </span>
-        </div>
+        )}
 
         {/* Waterfall Stage (always 100% width so notes align pixel-for-pixel with PianoKeyboard) */}
         <div className="relative min-h-0 flex-1">
@@ -775,7 +791,7 @@ export const FallingNotesMode: React.FC = () => {
 
           {/* Slide-Over Song Library Drawer (overlays left edge without shifting note alignment!) */}
           {libraryOpen && (
-            <aside className="absolute inset-y-0 left-0 z-20 flex w-72 flex-col border-r border-slate-700/90 bg-[#101520]/96 shadow-2xl backdrop-blur-md">
+            <aside className="absolute inset-y-0 left-0 z-20 flex w-72 flex-col border-r border-white/[0.09] bg-[#0d111c]/95 shadow-2xl backdrop-blur-xl">
               <div className="border-b border-slate-800 p-3">
                 <div className="mb-2.5 flex items-center justify-between">
                   <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
@@ -783,16 +799,6 @@ export const FallingNotesMode: React.FC = () => {
                     Song Library
                   </h2>
                   <div className="flex items-center gap-1.5">
-                    <label className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/70 px-2 py-1 text-[11px] font-medium text-emerald-300 hover:bg-slate-800">
-                      <Upload className="h-3 w-3" />
-                      Import .mid
-                      <input
-                        type="file"
-                        accept=".mid,.midi"
-                        onChange={(e) => void handleQuickMidiUpload(e)}
-                        className="hidden"
-                      />
-                    </label>
                     <button
                       onClick={() => setLibraryOpen(false)}
                       className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
@@ -823,7 +829,7 @@ export const FallingNotesMode: React.FC = () => {
                     { id: 'early', label: 'Lvl 2' },
                     { id: 'intermediate', label: 'Lvl 3' },
                     { id: 'advanced', label: 'Lvl 4' },
-                    { id: 'custom', label: 'Custom' },
+                    { id: 'custom', label: 'My Takes' },
                   ].map((f) => (
                     <button
                       key={f.id}
@@ -869,7 +875,7 @@ export const FallingNotesMode: React.FC = () => {
                               removeCustomSong(s.id);
                             }}
                             className="rounded p-1 text-slate-500 opacity-0 hover:bg-rose-500/20 hover:text-rose-300 group-hover:opacity-100"
-                            title="Delete custom song"
+                            title="Delete recorded take"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -888,7 +894,7 @@ export const FallingNotesMode: React.FC = () => {
                             </span>
                           )}
                           <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${badge.classes}`}>
-                            {s.isCustom ? 'Custom MIDI' : badge.label}
+                            {s.isCustom ? 'Studio Take' : badge.label}
                           </span>
                         </div>
                         <div className="flex items-center gap-2 text-[10px] text-slate-400">
@@ -906,7 +912,7 @@ export const FallingNotesMode: React.FC = () => {
                 })}
                 {filteredSongs.length === 0 && (
                   <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">
-                    No songs in this category yet. Import a <code>.mid</code> file above!
+                    No songs match this filter yet.
                   </div>
                 )}
               </div>

@@ -63,7 +63,7 @@ service cloud.firestore {
     }
 
     // Each user can only read and write their own validated progress document
-    // and their own validated custom MIDI songs subcollection.
+    // and their own validated saved studio recordings subcollection.
     match /users/{userId} {
       allow read: if isOwner(userId);
       allow create, update: if isOwner(userId) && isValidUserDoc(request.resource.data);

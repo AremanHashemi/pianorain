@@ -3,6 +3,8 @@ import { ActiveLessonBanner } from './components/ActiveLessonBanner';
 import { AuthModal } from './components/AuthModal';
 import { MicCalibrationModal } from './components/MicCalibrationModal';
 import { PianoKeyboard } from './components/PianoKeyboard';
+import { StudioNavRail } from './components/StudioNavRail';
+import { StudioSettingsDrawer } from './components/StudioSettingsDrawer';
 import { TopBar } from './components/TopBar';
 import { DailyGuideMode } from './modes/daily-guide/DailyGuideMode';
 import { FallingNotesMode } from './modes/falling-notes/FallingNotesMode';
@@ -17,18 +19,22 @@ const StudioWorkspace: React.FC = () => {
   const { mode } = usePiano();
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0b0e14] text-slate-100">
-      <TopBar />
-      <ActiveLessonBanner />
-      <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {mode === 'daily-guide' && <DailyGuideMode />}
-        {mode === 'falling-notes' && <FallingNotesMode />}
-        {mode === 'scales-chords' && <ScalesChordsMode />}
-        {mode === 'sight-reading' && <SightReadingMode />}
-        {mode === 'free-play' && <FreePlayMode />}
-        {mode === 'progress' && <ProgressDashboardMode />}
-      </main>
-      <PianoKeyboard />
+    <div className="flex h-screen w-screen overflow-hidden bg-[#080a0f] text-slate-100">
+      <StudioNavRail />
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <TopBar />
+        <ActiveLessonBanner />
+        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {mode === 'daily-guide' && <DailyGuideMode />}
+          {mode === 'falling-notes' && <FallingNotesMode />}
+          {mode === 'scales-chords' && <ScalesChordsMode />}
+          {mode === 'sight-reading' && <SightReadingMode />}
+          {mode === 'free-play' && <FreePlayMode />}
+          {mode === 'progress' && <ProgressDashboardMode />}
+        </main>
+        <PianoKeyboard />
+      </div>
+      <StudioSettingsDrawer />
       <MicCalibrationModal />
       <AuthModal />
     </div>

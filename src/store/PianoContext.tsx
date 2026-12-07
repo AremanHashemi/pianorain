@@ -193,6 +193,10 @@ interface PianoContextValue {
   midiDevices: string[];
   calibrationOpen: boolean;
   setCalibrationOpen: (open: boolean) => void;
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
+  keyboardCollapsed: boolean;
+  setKeyboardCollapsed: (collapsed: boolean) => void;
 
   // Songs & Progress (account-scoped)
   allSongs: SongData[];
@@ -259,6 +263,8 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [midiConnecting, setMidiConnecting] = useState(false);
   const [midiError, setMidiError] = useState<string | null>(null);
   const [calibrationOpen, setCalibrationOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [keyboardCollapsed, setKeyboardCollapsed] = useState(false);
 
   const listenersRef = useRef<Set<NoteEventListener>>(new Set());
   const pressedKeysRef = useRef<Set<string>>(new Set());
@@ -684,6 +690,7 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const openSongInTrainer = useCallback((songId: string) => {
     setSelectedSongId(songId);
+    setKeyboardCollapsed(false);
     setMode('falling-notes');
   }, []);
 
@@ -871,6 +878,7 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       preset: step.preset,
       nonce: Date.now(),
     });
+    setKeyboardCollapsed(false);
     setMode(step.preset.mode);
   }, []);
 
@@ -1087,6 +1095,10 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     midiDevices,
     calibrationOpen,
     setCalibrationOpen,
+    settingsOpen,
+    setSettingsOpen,
+    keyboardCollapsed,
+    setKeyboardCollapsed,
     allSongs,
     selectedSongId,
     setSelectedSongId,

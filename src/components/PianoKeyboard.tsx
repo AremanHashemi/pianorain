@@ -1,16 +1,21 @@
 import React, { useMemo, useRef } from 'react';
-import { getKeyLayout, midiToNoteName, midiToPitchClass } from '../music/notes';
+import { ChevronDown, ChevronUp, Keyboard } from 'lucide-react';
+import { getKeyLayout, KEYBOARD_RANGES, midiToNoteName, midiToPitchClass } from '../music/notes';
 import { MIDI_TO_COMPUTER_KEY, usePiano } from '../store/PianoContext';
 
 export const PianoKeyboard: React.FC = () => {
   const {
+    keyboardRange,
     minMidi,
     maxMidi,
     activeNotes,
+    activeMidiList,
     keyHints,
     showNoteLabels,
     showFingerNumbers,
     showComputerKeys,
+    keyboardCollapsed,
+    setKeyboardCollapsed,
     triggerNoteOn,
     triggerNoteOff,
   } = usePiano();
@@ -44,19 +49,75 @@ export const PianoKeyboard: React.FC = () => {
   };
 
   const compactLabels = whiteKeys.length > 42; // 88-key compact sizing
+  const activeNotesLabel =
+    activeMidiList.length > 0
+      ? activeMidiList.slice(0, 4).map((m) => midiToNoteName(m)).join(' · ')
+      : null;
+
+  if (keyboardCollapsed) {
+    return (
+      <div
+        role="region"
+        aria-label="Interactive Piano Keyboard"
+        className="flex h-10 w-full shrink-0 items-center justify-between border-t border-white/[0.08] bg-[#0c0f17] px-4 text-xs"
+      >
+        <div className="flex items-center gap-2.5">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/12 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+            <Keyboard className="h-3 w-3" />
+            Piano Docked
+          </span>
+          <span className="text-[11px] text-slate-400">
+            {KEYBOARD_RANGES[keyboardRange].shortLabel}
+            {activeNotesLabel ? ` · Playing ${activeNotesLabel}` : ' · Expand anytime to play on screen'}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setKeyboardCollapsed(false)}
+          className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition-colors hover:border-emerald-400/40 hover:text-white"
+        >
+          Show Piano
+          <ChevronUp className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div
-      className="relative h-36 w-full shrink-0 select-none border-t border-slate-700/80 bg-[#090c12] shadow-[0_-8px_30px_rgba(0,0,0,0.6)] sm:h-40"
+      className="relative flex h-[170px] w-full shrink-0 flex-col select-none border-t border-white/[0.08] bg-[#080a0f] shadow-[0_-10px_36px_rgba(0,0,0,0.65)] sm:h-[186px]"
       onPointerUp={handlePointerUpOrLeave}
       onPointerLeave={handlePointerUpOrLeave}
       role="region"
       aria-label="Interactive Piano Keyboard"
     >
-      {/* Top Felt Rail */}
-      <div className="h-1.5 w-full bg-gradient-to-r from-rose-950 via-red-900/90 to-rose-950 shadow-inner" />
+      {/* Whisper-thin Obsidian Piano Control Strip */}
+      <div className="flex h-6 shrink-0 items-center justify-between border-b border-white/[0.06] bg-[#0c0f17] px-3 text-[10px] text-slate-400">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-slate-300">{KEYBOARD_RANGES[keyboardRange].shortLabel}</span>
+          {activeNotesLabel ? (
+            <span className="rounded bg-emerald-400/15 px-1.5 py-0.5 font-mono font-semibold text-emerald-300">
+              {activeNotesLabel}
+            </span>
+          ) : (
+            <span className="hidden text-slate-500 sm:inline">Click keys or use QWERTY / Mic / MIDI</span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setKeyboardCollapsed(true)}
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-100"
+          title="Collapse piano keyboard for more workspace"
+        >
+          Hide Piano
+          <ChevronDown className="h-3 w-3" />
+        </button>
+      </div>
 
-      <div className="relative h-[calc(100%-6px)] w-full">
+      {/* Acoustic Crimson Felt Rail */}
+      <div className="h-1.5 w-full shrink-0 bg-gradient-to-r from-rose-950 via-red-900/85 to-rose-950 shadow-inner" />
+
+      <div className="relative min-h-0 flex-1 w-full">
         {/* White Keys */}
         {whiteKeys.map((key) => {
           const active = activeNotes.get(key.midi);

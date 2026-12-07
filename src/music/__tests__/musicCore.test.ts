@@ -9,12 +9,8 @@ import {
 } from '../notes';
 import { buildChord, detectChord } from '../chords';
 import { buildScaleSequence, getScaleFingering } from '../scales';
-import {
-  exportNotesToMidiArray,
-  inspectMidiBuffer,
-  MAX_MIDI_FILE_BYTES,
-  parseMidiToSong,
-} from '../midiParser';
+import { Midi } from '@tonejs/midi';
+import { exportNotesToMidiArray } from '../midiParser';
 import { BUILTIN_SONGS } from '../songLibrary';
 
 describe('music/notes', () => {
@@ -103,30 +99,19 @@ describe('music/scales', () => {
 });
 
 describe('music/midiParser & songLibrary', () => {
-  it('round-trips recorded notes through Standard MIDI export and import', () => {
+  it('exports recorded notes into a valid two-track Standard MIDI file', () => {
     const sampleNotes = [
       { midi: 60, startTime: 0, duration: 0.5, velocity: 0.8 },
       { midi: 64, startTime: 0.5, duration: 0.5, velocity: 0.8 },
       { midi: 48, startTime: 0, duration: 1.0, velocity: 0.7 },
     ];
     const bytes = exportNotesToMidiArray(sampleNotes, 120, 'Test Etude');
-    const arrayBuffer = bytes.buffer.slice(
-      bytes.byteOffset,
-      bytes.byteOffset + bytes.byteLength
-    ) as ArrayBuffer;
+    const parsed = new Midi(bytes);
 
-    const inspection = inspectMidiBuffer(arrayBuffer, 'test.mid');
-    expect(inspection.bpm).toBe(120);
-    expect(inspection.tracks.length).toBe(2);
-
-    const parsed = parseMidiToSong(arrayBuffer, { title: 'Test Etude' });
-    expect(parsed.notes.length).toBe(3);
-    expect(parsed.notes.some((n) => n.midi === 60 && n.hand === 'right')).toBe(true);
-    expect(parsed.notes.some((n) => n.midi === 48 && n.hand === 'left')).toBe(true);
-
-    const oversized = new ArrayBuffer(MAX_MIDI_FILE_BYTES + 1);
-    expect(() => inspectMidiBuffer(oversized, 'huge.mid')).toThrow(/size limit/i);
-    expect(() => parseMidiToSong(oversized)).toThrow(/size limit/i);
+    expect(Math.round(parsed.header.tempos[0]?.bpm ?? 0)).toBe(120);
+    expect(parsed.tracks.length).toBe(2);
+    expect(parsed.tracks[0].notes.map((n) => n.midi)).toEqual([60, 64]);
+    expect(parsed.tracks[1].notes.map((n) => n.midi)).toEqual([48]);
   });
 
   it('provides valid full-length built-in songs with clean timing, range, and both-hand parts', () => {

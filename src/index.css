@@ -2,25 +2,46 @@
 
 @layer base {
   :root {
-    --studio-bg: #0b0e14;
-    --studio-surface: #131823;
-    --studio-panel: #1a2130;
-    --studio-border: #263044;
-    --rh-color: #10b981;
-    --lh-color: #6366f1;
+    --studio-bg: #080a0f;
+    --studio-rail: #0c0f17;
+    --studio-surface: #121622;
+    --studio-panel: #171c2b;
+    --studio-border: rgba(255, 255, 255, 0.08);
+    --studio-border-strong: rgba(255, 255, 255, 0.14);
+    --rh-color: #34d399;
+    --lh-color: #818cf8;
+    --gold-color: #f5c451;
     --mic-color: #f59e0b;
   }
 
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
     background-color: var(--studio-bg);
-    color: #f1f5f9;
+    color: #f8fafc;
     user-select: none;
+    -webkit-font-smoothing: antialiased;
   }
 
   code, .font-mono {
     font-family: 'JetBrains Mono', ui-monospace, monospace;
   }
+}
+
+/* Obsidian Conservatory elevated surfaces */
+.obsidian-glass {
+  background: rgba(18, 22, 34, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.obsidian-hero {
+  background: linear-gradient(
+    135deg,
+    rgba(52, 211, 153, 0.12) 0%,
+    rgba(18, 22, 34, 0.96) 52%,
+    rgba(245, 196, 81, 0.10) 100%
+  );
 }
 
 /* Custom sleek studio scrollbars */
@@ -29,30 +50,30 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0f131c;
+  background: #090c12;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2b354a;
+  background: rgba(148, 163, 184, 0.22);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3d4b68;
+  background: rgba(148, 163, 184, 0.38);
 }
 
 /* Range input styling */
 input[type="range"] {
-  accent-color: #10b981;
+  accent-color: #34d399;
 }
 
 @keyframes pulse-ring {
   0% {
-    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45);
+    box-shadow: 0 0 0 0 rgba(245, 196, 81, 0.45);
   }
   70% {
-    box-shadow: 0 0 0 8px rgba(245, 158, 11, 0);
+    box-shadow: 0 0 0 8px rgba(245, 196, 81, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+    box-shadow: 0 0 0 0 rgba(245, 196, 81, 0);
   }
 }
 

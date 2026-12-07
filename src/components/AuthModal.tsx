@@ -668,7 +668,7 @@ export const AuthModal: React.FC = () => {
               {tab === 'backup' && (
                 <div className="space-y-4">
                   <p className="text-xs text-slate-400">
-                    Export your progress (Daily Path, XP, streaks, song scores, sight-reading stats, Scales &amp; Chords mastery, practice history, and custom MIDI songs) as a portable JSON file.
+                    Export your progress (Daily Path, XP, streaks, song scores, sight-reading stats, Scales &amp; Chords mastery, practice history, and saved studio takes) as a portable JSON file.
                   </p>
 
                   <div className="rounded-xl border border-slate-800 bg-[#0b0e14] p-4">

@@ -48,7 +48,7 @@ export const ActiveLessonBanner: React.FC = () => {
 
       {/* Active Daily Lesson Step Banner when inside a practice mode */}
       {mode !== 'daily-guide' && lesson && step && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/30 bg-gradient-to-r from-emerald-950/80 via-[#121a28] to-indigo-950/70 px-4 py-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-400/20 bg-gradient-to-r from-emerald-950/60 via-[#101522] to-amber-950/35 px-4 py-2 text-xs">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="flex items-center gap-1 rounded-md bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
               <Compass className="h-3 w-3" />

@@ -131,4 +131,24 @@ describe('PianoRain App Integration', () => {
     expect(requestMIDIAccess).toHaveBeenCalledTimes(1);
     expect(requestMIDIAccess).toHaveBeenCalledWith({ sysex: false });
   });
+
+  it('supports collapsing/expanding the Piano Keyboard dock and toggling Zen Mode in Falling Notes', () => {
+    render(<App />);
+
+    // Collapse the piano dock on Daily Guide
+    fireEvent.click(screen.getByRole('button', { name: /Hide Piano/i }));
+    expect(screen.getByText('Piano Docked')).toBeTruthy();
+    expect(document.querySelectorAll('[data-midi]').length).toBe(0);
+
+    // Expand it back
+    fireEvent.click(screen.getByRole('button', { name: /Show Piano/i }));
+    expect(document.querySelectorAll('[data-midi]').length).toBe(61);
+
+    // Enter Falling Notes and toggle Zen Mode
+    fireEvent.click(screen.getByRole('button', { name: /Falling Notes/i }));
+    expect(screen.getByText('Song Library')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Zen/i }));
+    expect(screen.queryByText('Song Library')).toBeNull();
+    expect(screen.getByRole('button', { name: /Exit Zen/i })).toBeTruthy();
+  });
 });

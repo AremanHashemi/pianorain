@@ -106,11 +106,11 @@ export function sanitizeCustomSong(raw: unknown): SongData | null {
   const title =
     typeof s.title === 'string' && s.title.trim().length > 0
       ? s.title.trim().slice(0, 160)
-      : 'Imported Song';
+      : 'Studio Take';
   const composer =
     typeof s.composer === 'string' && s.composer.trim().length > 0
       ? s.composer.trim().slice(0, 120)
-      : 'Custom MIDI';
+      : 'Recorded in Studio';
   const difficulty: SongDifficulty = VALID_DIFFICULTIES.has(s.difficulty as SongDifficulty)
     ? (s.difficulty as SongDifficulty)
     : 'intermediate';

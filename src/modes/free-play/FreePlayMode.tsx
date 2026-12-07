@@ -3,24 +3,18 @@ import {
   Circle,
   Disc3,
   Download,
-  FileMusic,
   Hand,
   Music2,
   Play,
   Square,
   Timer,
   Trash2,
-  Upload,
 } from 'lucide-react';
 import { metronomeEngine, type TimeSignatureOption } from '../../audio/metronome';
 import { pianoSynth } from '../../audio/pianoSynth';
 import { detectChord } from '../../music/chords';
 import {
   exportNotesToMidiBlob,
-  inspectMidiBuffer,
-  MAX_MIDI_FILE_BYTES,
-  parseMidiToSong,
-  type MidiInspection,
   type RecordedNoteEvent,
   type SongData,
 } from '../../music/midiParser';
@@ -54,14 +48,6 @@ export const FreePlayMode: React.FC = () => {
   const recordStartRef = useRef<number>(0);
   const openRecordedNotesRef = useRef<Map<number, { startTime: number; velocity: number }>>(new Map());
   const playbackTimersRef = useRef<number[]>([]);
-
-  // Custom MIDI importer state
-  const [pendingBuffer, setPendingBuffer] = useState<ArrayBuffer | null>(null);
-  const [midiInspection, setMidiInspection] = useState<MidiInspection | null>(null);
-  const [importTitle, setImportTitle] = useState('');
-  const [splitPoint, setSplitPoint] = useState(60);
-  const [trackHands, setTrackHands] = useState<Record<number, 'auto' | 'right' | 'left' | 'ignore'>>({});
-  const [importError, setImportError] = useState<string | null>(null);
 
   // Set mic context to Polyphonic for Free Play chord detection
   useEffect(() => {
@@ -240,45 +226,6 @@ export const FreePlayMode: React.FC = () => {
     openSongInTrainer(song.id);
   };
 
-  const handleMidiFile = async (file: File) => {
-    setImportError(null);
-    if (file.size > MAX_MIDI_FILE_BYTES) {
-      setImportError('MIDI file is too large (maximum size is 512 KB).');
-      return;
-    }
-    try {
-      const buf = await file.arrayBuffer();
-      const info = inspectMidiBuffer(buf, file.name);
-      if (info.tracks.length === 0) {
-        setImportError('No playable note tracks found in this MIDI file.');
-        return;
-      }
-      setPendingBuffer(buf);
-      setMidiInspection(info);
-      setImportTitle(info.title);
-      const defaults: Record<number, 'auto' | 'right' | 'left' | 'ignore'> = {};
-      info.tracks.forEach((t) => {
-        defaults[t.index] = t.suggestedHand === 'both' ? 'auto' : t.suggestedHand;
-      });
-      setTrackHands(defaults);
-    } catch {
-      setImportError('Could not parse MIDI file. Please upload a valid .mid or .midi file.');
-    }
-  };
-
-  const confirmMidiImport = () => {
-    if (!pendingBuffer) return;
-    const song = parseMidiToSong(pendingBuffer, {
-      title: importTitle || 'Custom MIDI Song',
-      splitPoint,
-      handByTrack: trackHands,
-    });
-    addCustomSong(song);
-    setPendingBuffer(null);
-    setMidiInspection(null);
-    openSongInTrainer(song.id);
-  };
-
   const detectedChord = useMemo(() => detectChord(activeMidiList), [activeMidiList]);
   const beatsCount = timeSig === '2/4' ? 2 : timeSig === '3/4' ? 3 : timeSig === '6/8' ? 6 : 4;
   const recordingDuration = useMemo(() => {
@@ -437,7 +384,7 @@ export const FreePlayMode: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Column: Precision Metronome + Custom MIDI Importer */}
+        {/* Right Column: Precision Metronome */}
         <div className="space-y-5 lg:col-span-5">
           {/* Precision Metronome Card */}
           <div className="rounded-2xl border border-slate-800 bg-[#131823] p-5">
@@ -552,128 +499,6 @@ export const FreePlayMode: React.FC = () => {
                 />
               </div>
             </div>
-          </div>
-
-          {/* Custom MIDI Importer Card */}
-          <div className="rounded-2xl border border-slate-800 bg-[#131823] p-5">
-            <h2 className="mb-2 flex items-center gap-2 text-sm font-bold text-white">
-              <FileMusic className="h-4 w-4 text-indigo-400" />
-              Import Custom MIDI Song
-            </h2>
-
-            {importError && (
-              <div className="mb-3 rounded-lg border border-rose-500/40 bg-rose-500/10 p-2 text-xs text-rose-200">
-                {importError}
-              </div>
-            )}
-
-            {!midiInspection ? (
-              <label
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  const f = e.dataTransfer.files[0];
-                  if (f) void handleMidiFile(f);
-                }}
-                className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 bg-[#0b0e14] p-6 text-center transition-colors hover:border-emerald-500/60 hover:bg-slate-900/60"
-              >
-                <Upload className="mb-2 h-6 w-6 text-emerald-400" />
-                <span className="text-xs font-semibold text-slate-200">
-                  Drop a .mid file here or click to browse
-                </span>
-                <span className="mt-1 text-[11px] text-slate-500">
-                  Assign Left/Right hands and launch directly into Falling Notes Wait Mode
-                </span>
-                <input
-                  type="file"
-                  accept=".mid,.midi"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void handleMidiFile(f);
-                    e.target.value = '';
-                  }}
-                  className="hidden"
-                />
-              </label>
-            ) : (
-              <div className="space-y-3 text-xs">
-                <div>
-                  <label className="mb-1 block text-[11px] text-slate-400">Song Title</label>
-                  <input
-                    type="text"
-                    value={importTitle}
-                    onChange={(e) => setImportTitle(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-[#0b0e14] px-3 py-1.5 text-xs text-white outline-none focus:border-emerald-500"
-                  />
-                </div>
-
-                <div>
-                  <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-                    <span>Auto Hand Split Point</span>
-                    <span className="font-mono text-emerald-300">{midiToNoteName(splitPoint)}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={48}
-                    max={72}
-                    value={splitPoint}
-                    onChange={(e) => setSplitPoint(Number(e.target.value))}
-                    className="w-full"
-                  />
-                </div>
-
-                <div className="max-h-28 space-y-1.5 overflow-y-auto">
-                  {midiInspection.tracks.map((t) => (
-                    <div
-                      key={t.index}
-                      className="flex items-center justify-between rounded-lg bg-[#0b0e14] px-2.5 py-1.5"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-[11px] font-semibold text-slate-200">
-                          {t.name}
-                        </div>
-                        <div className="text-[10px] text-slate-500">
-                          {t.noteCount} notes · avg {midiToNoteName(t.avgMidi)}
-                        </div>
-                      </div>
-                      <select
-                        value={trackHands[t.index] ?? 'auto'}
-                        onChange={(e) =>
-                          setTrackHands((prev) => ({
-                            ...prev,
-                            [t.index]: e.target.value as 'auto' | 'right' | 'left' | 'ignore',
-                          }))
-                        }
-                        className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] text-slate-200"
-                      >
-                        <option value="auto">Split Auto</option>
-                        <option value="right">Right Hand</option>
-                        <option value="left">Left Hand</option>
-                        <option value="ignore">Ignore</option>
-                      </select>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex gap-2">
-                  <button
-                    onClick={confirmMidiImport}
-                    className="flex-1 rounded-xl bg-emerald-500 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
-                  >
-                    Import & Open Trainer
-                  </button>
-                  <button
-                    onClick={() => {
-                      setPendingBuffer(null);
-                      setMidiInspection(null);
-                    }}
-                    className="rounded-xl border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
       </div>

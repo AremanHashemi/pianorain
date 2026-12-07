@@ -211,12 +211,12 @@ export const DailyGuideMode: React.FC = () => {
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0c1018] p-4 sm:p-6">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#080a0f] p-4 sm:p-6">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
         {/* Hero Progression Row */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           {/* Pianist Rank & Curriculum Progress */}
-          <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-gradient-to-br from-[#131a28] via-[#121723] to-[#0f1420] p-5 lg:col-span-7">
+          <div className="obsidian-hero flex flex-col justify-between rounded-2xl border border-white/[0.1] p-5 shadow-xl sm:p-6 lg:col-span-7">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
@@ -238,7 +238,7 @@ export const DailyGuideMode: React.FC = () => {
 
               <button
                 onClick={handleContinueToday}
-                className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition-all hover:bg-emerald-400"
+                className="flex items-center gap-1.5 rounded-xl bg-emerald-400 px-5 py-2.5 text-xs font-bold text-slate-950 shadow-lg shadow-emerald-400/20 transition-all hover:bg-emerald-300"
               >
                 <Play className="h-3.5 w-3.5 fill-current" />
                 Continue Day {currentActiveLesson.day}
@@ -247,7 +247,7 @@ export const DailyGuideMode: React.FC = () => {
 
             {/* XP & Overall Progress Bars */}
             <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="rounded-xl border border-slate-800/80 bg-[#0b0e14]/80 p-3">
+              <div className="rounded-xl border border-white/[0.08] bg-[#080a0f]/75 p-3">
                 <div className="mb-1.5 flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1 font-semibold text-amber-300">
                     <Zap className="h-3.5 w-3.5" />
@@ -267,7 +267,7 @@ export const DailyGuideMode: React.FC = () => {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-800/80 bg-[#0b0e14]/80 p-3">
+              <div className="rounded-xl border border-white/[0.08] bg-[#080a0f]/75 p-3">
                 <div className="mb-1.5 flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1 font-semibold text-emerald-300">
                     <Compass className="h-3.5 w-3.5" />
@@ -288,7 +288,7 @@ export const DailyGuideMode: React.FC = () => {
           </div>
 
           {/* Daily Streak & 7-Day Activity Card */}
-          <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#131823] p-5 lg:col-span-5">
+          <div className="flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#121622] p-5 lg:col-span-5">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
                 <div
@@ -320,7 +320,7 @@ export const DailyGuideMode: React.FC = () => {
             </div>
 
             {/* 7-Day Activity Dots */}
-            <div className="mt-4 rounded-xl border border-slate-800 bg-[#0b0e14] p-3">
+            <div className="mt-4 rounded-xl border border-white/[0.07] bg-[#080a0f]/80 p-3">
               <div className="mb-2 flex items-center justify-between text-[11px] text-slate-400">
                 <span className="flex items-center gap-1">
                   <CalendarDays className="h-3.5 w-3.5 text-emerald-400" />
