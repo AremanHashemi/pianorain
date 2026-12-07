@@ -33,12 +33,42 @@ export class MetronomeEngine {
     this.volume = Math.max(0, Math.min(1, vol));
   }
 
+  public teardownContext(): void {
+    const oldCtx = this.ctx;
+    this.ctx = null;
+    if (oldCtx) {
+      try {
+        if ((oldCtx.state as string) !== 'closed' && typeof oldCtx.close === 'function') {
+          void oldCtx.close().catch(() => {});
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   public start(): void {
     if (this.isRunning) return;
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!this.ctx) this.ctx = new AudioCtx();
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    // If iOS Safari interrupted or closed the previous AudioContext while backgrounded, rebuild fresh
+    if (this.ctx) {
+      const st = this.ctx.state as string;
+      if (st === 'interrupted' || st === 'closed') {
+        this.teardownContext();
+      }
+    }
+
+    if (!this.ctx) {
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state !== 'running') {
+      void this.ctx.resume().catch(() => {
+        this.teardownContext();
+      });
     }
 
     this.isRunning = true;
@@ -58,6 +88,13 @@ export class MetronomeEngine {
 
   private scheduler(): void {
     if (!this.ctx || !this.isRunning) return;
+    const st = this.ctx.state as string;
+    if (st === 'interrupted' || st === 'closed') {
+      this.stop();
+      this.teardownContext();
+      return;
+    }
+
     const lookaheadSec = 0.1;
 
     while (this.nextNoteTime < this.ctx.currentTime + lookaheadSec) {

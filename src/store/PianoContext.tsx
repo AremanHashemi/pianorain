@@ -528,9 +528,10 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [flushCloudSync]);
 
-  // Sync synth mute / volume / tuning / preset / reverb
+  // Sync synth mute / volume / tuning / preset / reverb / iOS audioSession coordination
   useEffect(() => {
     const shouldMute = micRunning && deviceSettings.echoGuard;
+    pianoSynth.setMicActive(micRunning);
     pianoSynth.setMuted(shouldMute);
     pianoSynth.setVolume(deviceSettings.synthVolume);
     pianoSynth.setA4Hz(deviceSettings.micConfig.a4Hz);
@@ -544,6 +545,25 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     deviceSettings.pianoPreset,
     deviceSettings.reverbMix,
   ]);
+
+  // Recover microphone stream if iOS Safari killed the MediaStreamTrack or interrupted mic AudioContext while backgrounded
+  useEffect(() => {
+    if (!micRunning) return;
+    const onVisibilityRecoverMic = () => {
+      if (document.visibilityState === 'visible' && !micInputEngine.hasHealthyStream()) {
+        void micInputEngine
+          .start(deviceSettings.micConfig.deviceId)
+          .then(() => setMicRunning(true))
+          .catch(() => setMicRunning(false));
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityRecoverMic);
+    window.addEventListener('pageshow', onVisibilityRecoverMic);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityRecoverMic);
+      window.removeEventListener('pageshow', onVisibilityRecoverMic);
+    };
+  }, [micRunning, deviceSettings.micConfig.deviceId]);
 
   // Subscribe to concert grand sample bank loading progress
   // Install mobile/desktop user-gesture audio unlock listeners (handles iOS Safari Silent Switch & interrupted state)

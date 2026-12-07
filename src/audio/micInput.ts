@@ -150,6 +150,18 @@ export class MicInputEngine {
     return this.usingWorklet || this.fallbackTimerId !== null;
   }
 
+  /**
+   * Checks whether both the underlying MediaStream audio track AND AudioContext are still
+   * alive after returning from iOS Safari backgrounding.
+   */
+  public hasHealthyStream(): boolean {
+    if (!this.isRunning() || !this.ctx || !this.stream) return false;
+    const st = this.ctx.state as string;
+    if (st === 'closed' || st === 'interrupted') return false;
+    const tracks = this.stream.getAudioTracks();
+    return tracks.length > 0 && tracks.every((t) => t.readyState === 'live');
+  }
+
   public startTakeCapture(): void {
     this.takeChunks = [];
     this.takeTotalSamples = 0;
@@ -338,7 +350,9 @@ export class MicInputEngine {
 
     // iOS Safari suspended AudioContext recovery watchdog
     this.watchdogTimerId = window.setInterval(() => {
-      if (this.ctx && this.ctx.state === 'suspended') {
+      if (!this.ctx) return;
+      const st = this.ctx.state as string;
+      if (st === 'suspended' || st === 'interrupted') {
         void this.ctx.resume().catch(() => undefined);
       }
     }, 1500);

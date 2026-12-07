@@ -308,4 +308,102 @@ describe('PianoSynthEngine', () => {
     await Promise.resolve();
     expect(mockAudio.oscillators.length).toBeGreaterThan(0);
   });
+
+  it('tears down dead AudioContext on iOS background/return and creates a fresh AudioContext on next tap', () => {
+    const firstMock = createMockAudioContext();
+    const secondMock = createMockAudioContext();
+    let createdCount = 0;
+    vi.stubGlobal(
+      'AudioContext',
+      vi.fn(() => {
+        createdCount++;
+        return createdCount === 1 ? firstMock.ctx : secondMock.ctx;
+      })
+    );
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+
+    const engine = new PianoSynthEngine();
+    engine.setPreset('studio-synth');
+    const cleanup = engine.installUnlockListeners();
+
+    // 1. Play before leaving page -> uses first AudioContext
+    engine.noteOn(60, 0.8);
+    expect(createdCount).toBe(1);
+    expect(firstMock.oscillators.length).toBeGreaterThan(0);
+
+    // 2. Simulate iPhone user leaving Safari tab (visibilityState -> hidden) and returning (visible)
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    // 3. First touch on return synchronously creates a brand-new AudioContext (#2) and plays!
+    window.dispatchEvent(new Event('touchstart'));
+    engine.noteOn(64, 0.8);
+    expect(createdCount).toBe(2);
+    expect(secondMock.oscillators.length).toBeGreaterThan(0);
+
+    cleanup();
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 0, configurable: true });
+  });
+
+  it('detects and rebuilds a WebKit zombie AudioContext whose currentTime freezes while state is running', () => {
+    const firstMock = createMockAudioContext();
+    const secondMock = createMockAudioContext();
+    let createdCount = 0;
+    vi.stubGlobal(
+      'AudioContext',
+      vi.fn(() => {
+        createdCount++;
+        return createdCount === 1 ? firstMock.ctx : secondMock.ctx;
+      })
+    );
+
+    const engine = new PianoSynthEngine();
+    engine.setPreset('studio-synth');
+    engine.noteOn(60, 0.8);
+    expect(createdCount).toBe(1);
+
+    // Hardware clock advances normally during initial play
+    firstMock.ctx.currentTime = 4.5;
+    vi.advanceTimersByTime(100);
+    engine.noteOn(62, 0.8);
+    expect(createdCount).toBe(1);
+
+    // Now CoreAudio dies silently: wall clock advances 400ms while currentTime stays frozen at 4.5
+    vi.advanceTimersByTime(400);
+    engine.unlock();
+    engine.noteOn(64, 0.8);
+
+    expect(createdCount).toBe(2);
+    expect(secondMock.oscillators.length).toBeGreaterThan(0);
+  });
+
+  it('escapes a permanently hung WebKit resume() promise and rebuilds on next gesture', () => {
+    const firstMock = createMockAudioContext();
+    firstMock.ctx.state = 'suspended';
+    // Hung promise that never resolves or rejects (classic WebKit post-interruption bug)
+    firstMock.ctx.resume = vi.fn(() => new Promise<void>(() => {}));
+    const secondMock = createMockAudioContext();
+    let createdCount = 0;
+    vi.stubGlobal(
+      'AudioContext',
+      vi.fn(() => {
+        createdCount++;
+        return createdCount === 1 ? firstMock.ctx : secondMock.ctx;
+      })
+    );
+
+    const engine = new PianoSynthEngine();
+    engine.setPreset('studio-synth');
+    engine.noteOn(60, 0.8);
+    expect(createdCount).toBe(1);
+
+    // After 180ms timeout, engine flags the wedged context for rebuild on next tap
+    vi.advanceTimersByTime(200);
+    engine.unlock();
+    engine.noteOn(64, 0.8);
+    expect(createdCount).toBe(2);
+    expect(secondMock.oscillators.length).toBeGreaterThan(0);
+  });
 });

@@ -141,6 +141,15 @@ export class PianoSampleBank {
   }
 
   public preload(ctx: AudioContext): Promise<void> {
+    // Decoded AudioBuffers are sample-rate independent in Web Audio and reusable across rebuilt AudioContexts
+    if (this.buffers.size >= SALAMANDER_SAMPLE_MAP.length) {
+      this.ctxRef = ctx;
+      if (this.status !== 'ready') {
+        this.status = 'ready';
+        this.emit();
+      }
+      return Promise.resolve();
+    }
     if (this.status === 'ready' && this.ctxRef === ctx) {
       return Promise.resolve();
     }
@@ -154,8 +163,11 @@ export class PianoSampleBank {
     }
 
     this.ctxRef = ctx;
-    this.status = 'loading';
-    this.emit();
+    this.loadingPromise = null;
+    if (this.buffers.size < 8) {
+      this.status = 'loading';
+      this.emit();
+    }
 
     const baseUrl = getSampleBaseUrl();
     const groups: SampleDefinition[][] = [
@@ -182,12 +194,12 @@ export class PianoSampleBank {
     };
 
     const loadOne = async (def: SampleDefinition): Promise<void> => {
-      if (this.buffers.has(def.midi)) return;
+      if (this.buffers.has(def.midi) || this.ctxRef !== ctx) return;
       try {
         const res = await fetch(`${baseUrl}${def.file}`, { credentials: 'same-origin' });
-        if (!res.ok) return;
+        if (!res.ok || this.ctxRef !== ctx) return;
         const arrayBuf = await res.arrayBuffer();
-        if (arrayBuf.byteLength < 1024) return;
+        if (arrayBuf.byteLength < 1024 || this.ctxRef !== ctx) return;
         const decoded = await decodeAudioSafe(arrayBuf);
         this.buffers.set(def.midi, decoded);
         this.emit();
@@ -198,13 +210,16 @@ export class PianoSampleBank {
 
     const run = async () => {
       for (const group of groups) {
+        if (this.ctxRef !== ctx) return;
         // Load up to 4 samples concurrently per priority wave to keep main-thread decode smooth
         for (let i = 0; i < group.length; i += 4) {
+          if (this.ctxRef !== ctx) return;
           const batch = group.slice(i, i + 4);
           await Promise.all(batch.map(loadOne));
         }
       }
 
+      if (this.ctxRef !== ctx) return;
       if (this.buffers.size >= 8) {
         this.status = 'ready';
       } else {

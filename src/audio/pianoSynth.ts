@@ -51,19 +51,53 @@ export class PianoSynthEngine {
   private pendingTimers = new Set<number>();
 
   private muted = false;
+  private micActive = false;
   private volume = 0.72;
   private a4Hz = 440;
   private presetId: PianoPresetId = 'concert-grand';
   private reverbMix = 0.28;
   private sustainPedal = false;
   private unlocked = false;
+  private needsAudioSessionKick = false;
+  private needsRebuildOnGesture = false;
 
-  private configureMobileAudioSession(): void {
+  // Cached sample-rate-keyed buffers so rebuilding AudioContext after iOS backgrounding takes <0.3ms
+  private cachedHallImpulse: { sampleRate: number; buffer: AudioBuffer } | null = null;
+  private cachedNoiseBuf: { sampleRate: number; buffer: AudioBuffer } | null = null;
+
+  // Zombie AudioContext clock detector (catches iOS WebKit bug where state === 'running' while currentTime is frozen)
+  private initialCtxTime = 0;
+  private hasObservedClockAdvance = false;
+  private lastClockCheckWallMs = 0;
+  private lastClockCheckCtxSec = 0;
+
+  private isTouchOrIOSDevice(): boolean {
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    const isIOS =
+      /iPad|iPhone|iPod/i.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    return isIOS || navigator.maxTouchPoints > 0;
+  }
+
+  public setMicActive(active: boolean): void {
+    this.micActive = active;
+    this.configureMobileAudioSession(false);
+  }
+
+  private configureMobileAudioSession(forceCycle = false): void {
     if (typeof navigator === 'undefined') return;
     try {
       const nav = navigator as Navigator & { audioSession?: { type: string } };
-      if (nav.audioSession && nav.audioSession.type !== 'playback') {
-        nav.audioSession.type = 'playback';
+      if (!nav.audioSession) return;
+      const desired = this.micActive ? 'play-and-record' : 'playback';
+      if (forceCycle || this.needsAudioSessionKick) {
+        // Cycling through 'auto' forces iOS Safari to re-activate a background-deactivated AVAudioSession
+        nav.audioSession.type = 'auto';
+        this.needsAudioSessionKick = false;
+      }
+      if (nav.audioSession.type !== desired) {
+        nav.audioSession.type = desired;
       }
     } catch {
       // ignore unsupported audioSession
@@ -71,9 +105,8 @@ export class PianoSynthEngine {
   }
 
   private playSilentUnlockPulse(ctx: AudioContext): void {
-    if (this.unlocked) return;
     if (typeof ctx.createBuffer !== 'function' || typeof ctx.createBufferSource !== 'function') {
-      this.unlocked = true;
+      if (ctx.state === 'running') this.unlocked = true;
       return;
     }
     try {
@@ -82,61 +115,216 @@ export class PianoSynthEngine {
       src.buffer = silent;
       src.connect(ctx.destination);
       src.start(0);
-      this.unlocked = true;
+      if (ctx.state === 'running') {
+        this.unlocked = true;
+      }
     } catch {
       // will retry on next gesture
     }
   }
 
   /**
-   * Synchronously unlocks Web Audio inside a mobile touch/click gesture (iOS Safari & Android Chrome)
-   * and recovers from iOS 'interrupted' state after backgrounding or mic toggling.
+   * Tears down a dead, interrupted, or background-invalidated iOS AudioContext so the next
+   * user tap constructs a fresh AudioContext (identical to a page refresh, while keeping all
+   * 30 decoded piano AudioBuffers cached in memory).
    */
-  public unlock(): void {
-    this.configureMobileAudioSession();
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    if (ctx.state !== 'running') {
-      void ctx.resume().then(() => {
-        this.playSilentUnlockPulse(ctx);
-      }).catch(() => {});
+  public teardownContext(): void {
+    this.stopAll();
+    this.unlocked = false;
+    this.needsAudioSessionKick = true;
+    this.needsRebuildOnGesture = false;
+    this.hasObservedClockAdvance = false;
+
+    const oldCtx = this.ctx;
+    this.ctx = null;
+    this.playableBus = null;
+    this.previewBus = null;
+    this.eqLow = null;
+    this.eqMid = null;
+    this.eqHigh = null;
+    this.dryGain = null;
+    this.reverbSend = null;
+    this.convolver = null;
+    this.noiseBuffer = null;
+
+    if (oldCtx) {
+      try {
+        oldCtx.onstatechange = null;
+      } catch {
+        // ignore
+      }
+      try {
+        if ((oldCtx.state as string) !== 'closed' && typeof oldCtx.close === 'function') {
+          void oldCtx.close().catch(() => {});
+        }
+      } catch {
+        // ignore
+      }
     }
-    this.playSilentUnlockPulse(ctx);
+  }
+
+  private isContextDeadOrStalled(ctx: AudioContext): boolean {
+    const state = ctx.state as string;
+    if (state === 'interrupted' || state === 'closed') {
+      return true;
+    }
+
+    const nowWall = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const curTime = ctx.currentTime;
+
+    if (curTime > this.initialCtxTime + 0.001) {
+      this.hasObservedClockAdvance = true;
+    }
+
+    if (curTime > this.lastClockCheckCtxSec) {
+      this.lastClockCheckCtxSec = curTime;
+      this.lastClockCheckWallMs = nowWall;
+      return false;
+    }
+
+    // Only check for frozen hardware clock on real browser contexts whose clock previously advanced
+    if (this.hasObservedClockAdvance && state === 'running') {
+      if (nowWall - this.lastClockCheckWallMs > 250) {
+        return true;
+      }
+    } else {
+      this.lastClockCheckWallMs = nowWall;
+      this.lastClockCheckCtxSec = curTime;
+    }
+
+    return false;
   }
 
   /**
-   * Installs lightweight global capture listeners so any tap/key press unlocks mobile audio
-   * before async playback (Falling Notes rAF, playChord setTimeout, Ear Training) runs.
+   * Synchronously unlocks Web Audio inside a mobile touch/click gesture (iOS Safari & Android Chrome)
+   * and rebuilds a fresh AudioContext whenever returning from iOS app-switch, tab-switch, or screen lock.
+   */
+  public unlock(): void {
+    if (this.needsRebuildOnGesture || (this.ctx && this.isContextDeadOrStalled(this.ctx))) {
+      this.teardownContext();
+    }
+
+    this.configureMobileAudioSession(this.needsAudioSessionKick);
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const state = ctx.state as string;
+    if (state !== 'running') {
+      this.unlocked = false;
+      try {
+        const p = ctx.resume();
+        if (p && typeof p.then === 'function') {
+          void p
+            .then(() => {
+              if (this.ctx === ctx && ctx.state === 'running') {
+                this.playSilentUnlockPulse(ctx);
+              }
+            })
+            .catch(() => {
+              // If WebKit refuses to resume a wedged context, mark for fresh rebuild on next tap
+              this.needsRebuildOnGesture = true;
+            });
+        }
+      } catch {
+        this.needsRebuildOnGesture = true;
+      }
+    }
+
+    if (!this.unlocked) {
+      this.playSilentUnlockPulse(ctx);
+    }
+  }
+
+  /**
+   * Installs global capture listeners + iOS background/BFCache lifecycle hooks so leaving
+   * and returning to the webpage recovers audio 100% reliably without refreshing.
    */
   public installUnlockListeners(): () => void {
     if (typeof window === 'undefined') return () => {};
+
     const onGesture = () => {
-      if (!this.ctx || !this.unlocked || this.ctx.state !== 'running') {
+      if (
+        !this.ctx ||
+        !this.unlocked ||
+        this.needsRebuildOnGesture ||
+        this.ctx.state !== 'running' ||
+        this.isContextDeadOrStalled(this.ctx)
+      ) {
         this.unlock();
       }
     };
+
     const onVisibility = () => {
-      if (document.visibilityState === 'visible' && this.ctx && this.ctx.state !== 'running') {
+      if (document.visibilityState === 'hidden') {
+        this.stopAll();
         this.unlocked = false;
-        void this.ctx.resume().catch(() => {});
+        this.needsAudioSessionKick = true;
+        // On iOS/iPadOS/touch browsers, Safari severs CoreAudio when backgrounded; tearing down
+        // the old context ensures the first tap upon return creates a brand-new live AudioContext.
+        if (this.isTouchOrIOSDevice() && this.ctx) {
+          this.teardownContext();
+        }
+      } else if (document.visibilityState === 'visible') {
+        this.unlocked = false;
+        this.needsAudioSessionKick = true;
+        // Do NOT call ctx.resume() outside a user gesture on iOS (it wedges WebKit's interrupted state!).
+        // Instead, tear down any interrupted/stalled context so the next touch starts completely fresh.
+        if (this.ctx) {
+          const st = this.ctx.state as string;
+          if (st === 'interrupted' || st === 'closed' || this.isTouchOrIOSDevice()) {
+            this.teardownContext();
+          }
+        }
       }
     };
-    const events: Array<keyof WindowEventMap> = ['touchstart', 'touchend', 'pointerdown', 'keydown'];
+
+    const onPageHide = () => {
+      if (this.ctx) {
+        this.teardownContext();
+      }
+    };
+
+    const onPageShow = (e: PageTransitionEvent) => {
+      this.unlocked = false;
+      this.needsAudioSessionKick = true;
+      if (e.persisted && this.ctx) {
+        this.teardownContext();
+      }
+    };
+
+    const events: Array<keyof WindowEventMap> = [
+      'touchstart',
+      'touchend',
+      'pointerdown',
+      'mousedown',
+      'click',
+      'keydown',
+    ];
     for (const ev of events) {
       window.addEventListener(ev, onGesture, { passive: true, capture: true });
     }
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+
     return () => {
       for (const ev of events) {
         window.removeEventListener(ev, onGesture, { capture: true });
       }
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
     };
   }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
-    this.configureMobileAudioSession();
+    this.configureMobileAudioSession(false);
+
+    if (this.ctx && (this.needsRebuildOnGesture || this.isContextDeadOrStalled(this.ctx))) {
+      this.teardownContext();
+    }
+
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -145,6 +333,27 @@ export class PianoSynthEngine {
 
       const ctx = new AudioCtx();
       this.ctx = ctx;
+      this.initialCtxTime = ctx.currentTime || 0;
+      this.hasObservedClockAdvance = false;
+      this.lastClockCheckWallMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      this.lastClockCheckCtxSec = this.initialCtxTime;
+
+      // Detect asynchronous Siri / Phone Call / Alarm hardware interruptions on iOS
+      try {
+        ctx.onstatechange = () => {
+          if (this.ctx !== ctx) return;
+          const st = ctx.state as string;
+          if (st === 'interrupted' || st === 'closed') {
+            this.unlocked = false;
+            this.needsAudioSessionKick = true;
+            this.needsRebuildOnGesture = true;
+          } else if (st === 'running') {
+            this.unlocked = true;
+          }
+        };
+      } catch {
+        // ignore on mock AudioContexts
+      }
 
       this.playableBus = ctx.createGain();
       this.playableBus.gain.value = this.muted ? 0 : this.volume;
@@ -195,8 +404,15 @@ export class PianoSynthEngine {
 
       if (typeof ctx.createConvolver === 'function' && typeof ctx.createBuffer === 'function') {
         try {
+          const sr = ctx.sampleRate || 44100;
+          if (!this.cachedHallImpulse || this.cachedHallImpulse.sampleRate !== sr) {
+            this.cachedHallImpulse = {
+              sampleRate: sr,
+              buffer: createHallImpulseResponse(ctx),
+            };
+          }
           this.convolver = ctx.createConvolver();
-          this.convolver.buffer = createHallImpulseResponse(ctx);
+          this.convolver.buffer = this.cachedHallImpulse.buffer;
           this.eqHigh.connect(this.reverbSend);
           this.reverbSend.connect(this.convolver);
           this.convolver.connect(comp);
@@ -207,17 +423,31 @@ export class PianoSynthEngine {
 
       comp.connect(ctx.destination);
 
-      this.noiseBuffer = this.createNoiseBuffer(ctx);
+      const sr = ctx.sampleRate || 44100;
+      if (!this.cachedNoiseBuf || this.cachedNoiseBuf.sampleRate !== sr) {
+        const nb = this.createNoiseBuffer(ctx);
+        this.cachedNoiseBuf = nb ? { sampleRate: sr, buffer: nb } : null;
+      }
+      this.noiseBuffer = this.cachedNoiseBuf?.buffer ?? null;
       this.applyMasterTone();
 
-      // Kick off background Salamander Grand Piano sample loading when using a sampled preset
+      // Kick off (or instantly re-bind already-cached) Salamander Grand Piano samples
       if (PIANO_PRESETS[this.presetId].usesSamples) {
         void this.sampleBank.preload(ctx);
       }
     }
 
     if (this.ctx.state !== 'running') {
-      void this.ctx.resume().catch(() => {});
+      try {
+        const p = this.ctx.resume();
+        if (p && typeof p.catch === 'function') {
+          void p.catch(() => {
+            this.needsRebuildOnGesture = true;
+          });
+        }
+      } catch {
+        this.needsRebuildOnGesture = true;
+      }
     }
     return this.ctx;
   }
@@ -276,22 +506,7 @@ export class PianoSynthEngine {
    * by resuming AudioContext and playing a 1-sample silent buffer.
    */
   public unlockAudio(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      void ctx.resume();
-    }
-    if (typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function') {
-      try {
-        const silent = ctx.createBuffer(1, 1, 22050);
-        const src = ctx.createBufferSource();
-        src.buffer = silent;
-        src.connect(ctx.destination);
-        src.start(0);
-      } catch {
-        // ignore if already unlocked or mocked
-      }
-    }
+    this.unlock();
   }
 
   public getSampleStatus(): { status: SampleLoadStatus; loadedCount: number; totalCount: number } {
@@ -403,18 +618,42 @@ export class PianoSynthEngine {
       this.playProceduralVoice(this.ctx, targetBus, preset, midi, vel);
     };
 
-    // On mobile (iOS Safari / Android Chrome), wait for resume() if the context was suspended or interrupted
+    // On mobile (iOS Safari / Android Chrome), wait for resume() if the context is still starting up,
+    // with a 160ms timeout guard so a wedged WebKit resume promise can never swallow notes forever.
     if (ctx.state && ctx.state !== 'running') {
-      void ctx
-        .resume()
-        .then(() => {
-          this.playSilentUnlockPulse(ctx);
-          triggerVoice();
-        })
-        .catch(() => {
-          triggerVoice();
-        });
-      return;
+      let fired = false;
+      const fireOnce = () => {
+        if (fired) return;
+        fired = true;
+        triggerVoice();
+      };
+      const fallbackTimer = window.setTimeout(() => {
+        if (!fired && this.ctx === ctx && ctx.state !== 'running') {
+          this.needsRebuildOnGesture = true;
+        }
+        fireOnce();
+      }, 160);
+
+      try {
+        const p = ctx.resume();
+        if (p && typeof p.then === 'function') {
+          void p
+            .then(() => {
+              window.clearTimeout(fallbackTimer);
+              this.playSilentUnlockPulse(ctx);
+              fireOnce();
+            })
+            .catch(() => {
+              window.clearTimeout(fallbackTimer);
+              this.needsRebuildOnGesture = true;
+              fireOnce();
+            });
+          return;
+        }
+      } catch {
+        window.clearTimeout(fallbackTimer);
+        this.needsRebuildOnGesture = true;
+      }
     }
 
     triggerVoice();

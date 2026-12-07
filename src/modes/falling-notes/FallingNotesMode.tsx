@@ -750,7 +750,25 @@ export const FallingNotesMode: React.FC = () => {
     [clearWaitingState, syncHintsForCurrentTime]
   );
 
+  // Pause playback cleanly when leaving the browser tab / app so returning on iOS triggers a fresh Play tap
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden' && isPlayingRef.current) {
+        isPlayingRef.current = false;
+        setIsPlaying(false);
+        pianoSynth.stopAll();
+      }
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onHide);
+    };
+  }, []);
+
   const togglePlay = () => {
+    pianoSynth.unlock();
     if (completedSummary) {
       setLibraryOpen(false);
       resetSongState(-1.2, true);
