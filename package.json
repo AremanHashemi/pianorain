@@ -8,7 +8,13 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest"
+    "test": "vitest",
+    "musescore": "node scripts/run-musescore-cli.mjs",
+    "musescore:batch": "node scripts/run-musescore-cli.mjs --batch-ui",
+    "musescore:library": "node scripts/run-musescore-cli.mjs --sync-library --batch-ui",
+    "musescore:sync-wishlist": "node scripts/run-musescore-cli.mjs --sync-library",
+    "musescore:find": "node scripts/run-musescore-cli.mjs --find",
+    "musescore:list": "node scripts/run-musescore-cli.mjs --list"
   },
   "dependencies": {
     "@tonejs/midi": "^2.0.28",

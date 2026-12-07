@@ -23,3 +23,8 @@ npm-debug.log*
 Thumbs.db
 .vscode/*
 !.vscode/extensions.json
+
+# Raw local MuseScore download inbox & archive (converted songs live in src/music/musescoreSongs.ts)
+scores/inbox/*
+!scores/inbox/.gitkeep
+scores/archive/*

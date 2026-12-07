@@ -2,6 +2,7 @@ import { noteNameToMidi } from './notes';
 import type { SongData, SongDifficulty, SongGenre, SongNote } from './midiParser';
 import { CLASSIC_PIANO_SONGS } from './classicSongs';
 import { CINEMATIC_PIANO_SONGS } from './cinematicSongs';
+import { MUSESCORE_SONGS } from './musescoreSongs';
 import { VIDEO_GAME_PIANO_SONGS } from './videoGameSongs';
 
 interface CompactNote {
@@ -1630,7 +1631,7 @@ const CORE_SONGS: SongData[] = [
   ),
 ];
 
-export const BUILTIN_SONGS: SongData[] = [
+export const BASE_BUILTIN_SONGS: SongData[] = [
   ...CLASSIC_PIANO_SONGS,
   ...CINEMATIC_PIANO_SONGS,
   ...VIDEO_GAME_PIANO_SONGS,
@@ -1638,4 +1639,22 @@ export const BUILTIN_SONGS: SongData[] = [
     ...s,
     genre: s.genre ?? ('classical' as SongGenre),
   })),
+];
+
+const musescoreById = new Map<string, SongData>(MUSESCORE_SONGS.map((s) => [s.id, s]));
+const overriddenBaseIds = new Set<string>();
+
+export const BUILTIN_SONGS: SongData[] = [
+  // Upgrade any existing built-in song in-place when an exact MuseScore arrangement shares its ID
+  // (preserves catalog order, 34-Day Curriculum songId links, unique-ID invariants, and user high scores)
+  ...BASE_BUILTIN_SONGS.map((baseSong) => {
+    const upgraded = musescoreById.get(baseSong.id);
+    if (upgraded) {
+      overriddenBaseIds.add(baseSong.id);
+      return upgraded;
+    }
+    return baseSong;
+  }),
+  // Append any brand-new MuseScore songs that are not overrides of BASE_BUILTIN_SONGS
+  ...MUSESCORE_SONGS.filter((s) => !overriddenBaseIds.has(s.id)),
 ];

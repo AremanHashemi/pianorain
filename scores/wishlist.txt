@@ -1,0 +1,66 @@
+# PianoRain — Complete Built-In Song Library Batch Wishlist
+# Format: Artist - Song Title [genre] @target-song-id
+#
+# Run `npm run musescore:library` to open the Batch Staging Desk pre-loaded with
+# every song in PianoRain. Any MuseScore file (.mxl, .mscz, .mid) you download
+# auto-matches its @target-song-id and upgrades that built-in song in-place!
+
+# ── Modern Pop (12) ──────────────────────────────────────────
+Coldplay - Clocks [pop] @pop-clocks
+Coldplay - The Scientist [pop] @pop-the-scientist
+Adele - Someone Like You [pop] @pop-someone-like-you
+John Legend - All of Me [pop] @pop-all-of-me
+Vanessa Carlton - A Thousand Miles [pop] @pop-thousand-miles
+Sara Bareilles - Love Song [pop] @pop-love-song
+Olivia Rodrigo - drivers license [pop] @rodrigo-drivers-license
+Olivia Rodrigo - vampire [pop] @rodrigo-vampire
+Olivia Rodrigo - traitor [pop] @rodrigo-traitor
+Olivia Rodrigo - deja vu [pop] @rodrigo-deja-vu
+Olivia Rodrigo - honeybee [pop] @rodrigo-honeybee
+Harry Styles - Sign of the Times [pop] @pop-sign-of-the-times
+
+# ── Classic Rock & Piano Anthems (9) ──────────────────────────────────────────
+Billy Joel - Piano Man [classic-rock] @classic-piano-man
+The Beatles - Let It Be [classic-rock] @classic-let-it-be
+John Lennon - Imagine [classic-rock] @classic-imagine
+Queen - Bohemian Rhapsody [classic-rock] @classic-bohemian-rhapsody
+Elton John - Tiny Dancer [classic-rock] @classic-tiny-dancer
+Elton John - Rocket Man [classic-rock] @classic-rocket-man
+Elton John - Your Song [classic-rock] @classic-your-song
+Journey - Don't Stop Believin' [classic-rock] @classic-dont-stop-believin
+Leonard Cohen - Hallelujah [classic-rock] @classic-hallelujah
+
+# ── Cinematic & Neoclassical (8) ──────────────────────────────────────────
+Hans Zimmer - Interstellar — Cornfield Chase [cinematic] @cinematic-interstellar
+Yiruma - River Flows in You [cinematic] @cinematic-river-flows-in-you
+Ludovico Einaudi - Nuvole Bianche [cinematic] @cinematic-nuvole-bianche
+Yann Tiersen - Comptine d'un autre été (Amélie) [cinematic] @cinematic-amelie-comptine
+Joe Hisaishi - Merry-Go-Round of Life (Howl's Moving Castle) [cinematic] @cinematic-howls-moving-castle
+Ludovico Einaudi - Experience [cinematic] @cinematic-experience
+Justin Hurwitz - Mia & Sebastian's Theme (La La Land) [cinematic] @cinematic-la-la-land
+Hans Zimmer - Time — Inception [cinematic] @cinematic-inception-time
+
+# ── Video Game Soundtracks (8) ──────────────────────────────────────────
+Koji Kondo - Zelda's Lullaby — The Legend of Zelda [video-game] @vgm-zeldas-lullaby
+Koji Kondo - Song of Storms — The Legend of Zelda [video-game] @vgm-song-of-storms
+Koji Kondo - Overworld Theme — The Legend of Zelda [video-game] @vgm-zelda-overworld
+C418 - Sweden — Minecraft [video-game] @vgm-minecraft-sweden
+Koji Kondo - Overworld Theme — Super Mario Bros. [video-game] @vgm-super-mario-overworld
+Nobuo Uematsu - To Zanarkand — Final Fantasy X [video-game] @vgm-to-zanarkand
+Toby Fox - Megalovania — Undertale [video-game] @vgm-megalovania
+Yoko Shimomura - Dearly Beloved — Kingdom Hearts [video-game] @vgm-dearly-beloved
+
+# ── Classical & Traditional Repertoire (13) ──────────────────────────────────────────
+Johann Sebastian Bach - Prelude in C Major [classical] @classical-bach-prelude-c
+Claude Debussy - Clair de Lune [classical] @classical-clair-de-lune
+Frédéric Chopin - Nocturne in Eb Major [classical] @classical-chopin-nocturne
+Scott Joplin - The Entertainer [classical] @classical-entertainer
+Ludwig van Beethoven - Ode to Joy [classical] @ode-to-joy
+Mozart - Twinkle Twinkle Little Star [classical] @twinkle-twinkle
+Traditional - Mary Had a Little Lamb [classical] @mary-lamb
+James Lord Pierpont - Jingle Bells [classical] @jingle-bells
+Johann Pachelbel - Canon in D [classical] @canon-in-c
+Ludwig van Beethoven - Für Elise [classical] @fur-elise
+Christian Petzold / J.S. Bach - Minuet in G Major [classical] @minuet-in-g
+Erik Satie - Gymnopédie No. 1 [classical] @gymnopedie-1
+Ludwig van Beethoven - Moonlight Sonata [classical] @moonlight-sonata
