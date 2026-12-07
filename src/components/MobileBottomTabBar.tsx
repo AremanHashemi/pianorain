@@ -51,7 +51,7 @@ export const MobileBottomTabBar: React.FC = () => {
     <nav
       aria-label="Mobile Bottom Navigation"
       data-testid="mobile-bottom-tab-bar"
-      className="safe-bottom z-30 flex shrink-0 items-center justify-around border-t border-white/[0.09] bg-[#0c0f17]/95 px-1.5 pt-1.5 pb-1.5 backdrop-blur-xl"
+      className="safe-bottom-tab z-30 flex shrink-0 items-center justify-around border-t border-white/[0.09] bg-[#0c0f17]/95 px-1.5 pt-1.5 backdrop-blur-xl"
     >
       {PRIMARY_TABS.map((tab) => {
         const Icon = tab.icon;

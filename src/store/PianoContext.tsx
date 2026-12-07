@@ -18,6 +18,7 @@ import type { SongData } from '../music/midiParser';
 import { KEYBOARD_RANGES, type FittedKeyRange, type KeyboardRangeId } from '../music/notes';
 import type { ScaleType } from '../music/scales';
 import { BUILTIN_SONGS } from '../music/songLibrary';
+import { enterBrowserFullscreen, exitBrowserFullscreen } from '../utils/fullscreen';
 import {
   deleteCloudCustomSong,
   isOfflineError,
@@ -328,7 +329,15 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [navCollapsed, setNavCollapsed] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
-  const [zenMode, setZenMode] = useState(false);
+  const [zenMode, setZenModeState] = useState(false);
+  const setZenMode = useCallback((zen: boolean) => {
+    setZenModeState(zen);
+    if (zen) {
+      enterBrowserFullscreen();
+    } else {
+      exitBrowserFullscreen();
+    }
+  }, []);
   const [fitToSong, setFitToSong] = useState(false);
   const [songKeyRangeOverride, setSongKeyRangeOverride] = useState<FittedKeyRange | null>(null);
   const [rotatedStage, setRotatedStage] = useState(false);

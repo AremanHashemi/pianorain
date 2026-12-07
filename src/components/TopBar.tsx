@@ -86,9 +86,9 @@ export const TopBar: React.FC = () => {
   return (
     <header
       data-zen={compactBar ? 'true' : 'false'}
-      className={`safe-top relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] backdrop-blur-md transition-all duration-200 ${compactBar
-          ? 'min-h-9 bg-[#0a0d14]/75 px-2.5 py-1 opacity-75 hover:opacity-100'
-          : 'min-h-14 bg-[#0a0d14]/90 px-3 py-1.5 sm:px-5'
+      className={`relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] backdrop-blur-md transition-all duration-200 ${compactBar
+          ? 'safe-top-tight min-h-9 bg-[#0a0d14]/75 px-2.5 pb-1 opacity-75 hover:opacity-100'
+          : 'safe-top min-h-14 bg-[#0a0d14]/90 px-3 pb-1.5 sm:px-5'
         }`}
     >
       {/* Left: Sidebar Toggle + Contextual Mode Heading */}
@@ -313,7 +313,7 @@ export const TopBar: React.FC = () => {
           aria-label="Audio and Microphone Controls"
         >
           <div className="flex-1" onClick={() => setAudioSheetOpen(false)} />
-          <div className="safe-bottom rounded-t-3xl border-t border-white/[0.12] bg-[#121622] px-5 pt-3 pb-5 shadow-2xl">
+          <div className="safe-bottom-sheet rounded-t-3xl border-t border-white/[0.12] bg-[#121622] px-5 pt-3 shadow-2xl">
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">

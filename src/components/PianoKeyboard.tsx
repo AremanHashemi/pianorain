@@ -155,11 +155,13 @@ export const PianoKeyboard: React.FC = () => {
       : null;
 
   if (keyboardCollapsed && !rotatedStage) {
+    // When MobileBottomTabBar sits directly below this bar on mobile portrait, don't double-pad bottom safe area
+    const bottomTabBelow = isMobile && !isCompactLandscape;
     return (
       <div
         role="region"
         aria-label="Interactive Piano Keyboard"
-        className="safe-bottom flex min-h-10 w-full shrink-0 items-center justify-between border-t border-white/[0.08] bg-[#0c0f17] px-3 py-1.5 text-xs sm:px-4"
+        className={`${bottomTabBelow ? 'pb-1.5' : 'safe-bottom'} flex min-h-10 w-full shrink-0 items-center justify-between border-t border-white/[0.08] bg-[#0c0f17] px-3 pt-1.5 text-xs sm:px-4`}
       >
         <div className="flex min-w-0 items-center gap-2">
           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-400/12 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
@@ -188,18 +190,19 @@ export const PianoKeyboard: React.FC = () => {
   const showHideTab = (mode === 'daily-guide' || mode === 'progress') && !rotatedStage;
   const showSustainTab = mode !== 'falling-notes' && !rotatedStage;
 
-  // Responsive keyboard height: shorter on mobile landscape / rotated stage to maximize falling-note runway
+  // Responsive keyboard height: include home-indicator clearance inside calc() so iOS standalone
+  // safe-area padding never crushes the playable key height or leaves an awkward oversized black slab.
   const keyboardHeightClass = rotatedStage
     ? 'h-[26%] min-h-[76px] max-h-[108px]'
     : isCompactLandscape
-      ? 'h-[26dvh] min-h-[76px] max-h-[104px]'
+      ? 'h-[calc(26dvh+min(14px,env(safe-area-inset-bottom,0px)))] min-h-[76px] max-h-[118px]'
       : isMobilePortraitWindow
-        ? 'h-44'
+        ? 'h-[calc(11rem+min(22px,env(safe-area-inset-bottom,0px)))]'
         : 'h-36 sm:h-40';
 
   return (
     <div
-      className={`relative flex w-full shrink-0 flex-col select-none touch-none bg-[#080a0f] shadow-[0_-6px_28px_rgba(0,0,0,0.6)] ${keyboardHeightClass} ${isMobileRotated ? 'safe-bottom-play' : 'safe-bottom'
+      className={`relative flex w-full shrink-0 flex-col select-none touch-none bg-[#080a0f] shadow-[0_-6px_28px_rgba(0,0,0,0.6)] ${keyboardHeightClass} ${isMobile ? 'safe-bottom-play' : ''
         }`}
       onPointerMove={handleContainerPointerMove}
       onPointerUp={handlePointerEnd}

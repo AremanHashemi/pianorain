@@ -15,11 +15,16 @@
   }
 
   html,
-  body {
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
     overscroll-behavior: none;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
+    background-color: var(--studio-bg);
   }
 
   body {
@@ -99,16 +104,39 @@ input[type="range"] {
   display: none;
 }
 
+/* Additive safe-area helpers so standalone iOS "Add to Home Screen" apps get clean
+   breathing room below the Dynamic Island / notch and above the Home Indicator without
+   wiping out Tailwind padding utilities or creating oversized black gaps. */
 .safe-top {
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: calc(env(safe-area-inset-top, 0px) + 0.375rem);
+}
+
+.safe-top-tight {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 0.25rem);
+}
+
+.safe-top-drawer {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 0.875rem);
 }
 
 .safe-bottom {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.375rem);
+}
+
+.safe-bottom-tab {
+  padding-bottom: max(0.375rem, calc(env(safe-area-inset-bottom, 0px) * 0.72));
+}
+
+.safe-bottom-sheet {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.25rem);
 }
 
 .safe-bottom-play {
-  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+  padding-bottom: max(4px, calc(env(safe-area-inset-bottom, 0px) * 0.62));
+}
+
+.safe-left {
+  padding-left: calc(env(safe-area-inset-left, 0px) + 0.75rem);
 }
 
 .safe-x {
@@ -121,14 +149,17 @@ input[type="range"] {
   position: fixed;
   top: 0;
   left: 0;
+  width: 100vh;
   width: 100dvh;
+  height: 100vw;
   height: 100dvw;
   transform: rotate(90deg) translateY(-100%);
   transform-origin: top left;
   z-index: 45;
   background-color: var(--studio-bg);
-  padding-left: env(safe-area-inset-top, 0px);
-  padding-right: env(safe-area-inset-bottom, 0px);
+  padding-left: max(6px, env(safe-area-inset-top, 0px));
+  padding-right: max(6px, env(safe-area-inset-bottom, 0px));
+  padding-top: env(safe-area-inset-right, 0px);
   padding-bottom: max(4px, env(safe-area-inset-left, 0px));
 }
 

@@ -87,7 +87,7 @@ export const StudioNavRail: React.FC = () => {
       aria-label="Studio Navigation"
       data-zen={zenMode ? 'true' : 'false'}
       className={`flex shrink-0 flex-col justify-between border-r border-white/[0.07] bg-[#0c0f17] transition-all duration-200 ${isMobile
-          ? 'safe-top safe-bottom h-full w-64 px-3 py-3 shadow-2xl'
+          ? 'safe-top-drawer safe-bottom safe-left h-full w-64 pr-3 shadow-2xl'
           : compact
             ? 'w-12 px-1.5 py-2 opacity-60 hover:opacity-100'
             : 'w-[68px] px-2 py-3 lg:w-52 lg:px-3'

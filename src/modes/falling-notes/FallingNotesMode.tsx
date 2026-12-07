@@ -34,6 +34,7 @@ import {
   type TroubleSpot,
 } from '../../music/practiceAnalytics';
 import { usePiano, type KeyboardKeyHint } from '../../store/PianoContext';
+import { isIosBrowserNotStandalone } from '../../utils/fullscreen';
 import { WaterfallCanvas } from './WaterfallCanvas';
 
 type PracticeStyle = 'wait' | 'flow' | 'listen';
@@ -116,6 +117,13 @@ export const FallingNotesMode: React.FC = () => {
     troubleSpots: TroubleSpot[];
   } | null>(null);
   const [liveStats, setLiveStats] = useState({ hits: 0, total: 0, streak: 0 });
+  const [iosZenTipDismissed, setIosZenTipDismissed] = useState(() => {
+    try {
+      return window.sessionStorage.getItem('pianorain_ios_zen_tip_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   // Refs for 60fps simulation without React lag
   const currentTimeRef = useRef(-1.2);
@@ -1203,7 +1211,7 @@ export const FallingNotesMode: React.FC = () => {
                 data-testid="song-library-panel"
                 className={
                   isMobile
-                    ? 'safe-bottom flex max-h-[80dvh] w-full flex-col rounded-t-3xl border-t border-white/[0.12] bg-[#0e121c] shadow-2xl'
+                    ? 'safe-bottom-sheet flex max-h-[80dvh] w-full flex-col rounded-t-3xl border-t border-white/[0.12] bg-[#0e121c] shadow-2xl'
                     : 'absolute inset-y-0 left-0 z-20 flex w-[86vw] max-w-72 flex-col border-r border-white/[0.09] bg-[#0d111c]/95 shadow-2xl backdrop-blur-xl'
                 }
               >
@@ -1362,7 +1370,7 @@ export const FallingNotesMode: React.FC = () => {
               data-testid="mobile-controls-sheet"
             >
               <div className="flex-1" onClick={() => setMobileControlsOpen(false)} />
-              <div className="safe-bottom max-h-[82dvh] overflow-y-auto rounded-t-3xl border-t border-white/[0.12] bg-[#121622] px-5 pt-3 pb-5 shadow-2xl">
+              <div className="safe-bottom-sheet max-h-[82dvh] overflow-y-auto rounded-t-3xl border-t border-white/[0.12] bg-[#121622] px-5 pt-3 shadow-2xl">
                 <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
                 <div className="mb-4 flex items-center justify-between">
                   <div>
@@ -1443,7 +1451,7 @@ export const FallingNotesMode: React.FC = () => {
                   <div>
                     <div className="mb-1.5 text-[11px] font-semibold text-slate-400">Hands</div>
                     <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#090c12] p-1">
-                      {(['both', 'right', 'left'] as HandFilter[]).map((h) => (
+                      {(['both', 'left', 'right'] as HandFilter[]).map((h) => (
                         <button
                           key={h}
                           type="button"
@@ -1563,6 +1571,30 @@ export const FallingNotesMode: React.FC = () => {
               >
                 <Minimize2 className="h-3 w-3" />
                 <span>Exit Zen</span>
+              </button>
+            </div>
+          )}
+
+          {/* One-time iPhone Safari tip in Zen Mode when not yet launched from Home Screen */}
+          {zenMode && !iosZenTipDismissed && isIosBrowserNotStandalone() && (
+            <div className="absolute top-2.5 right-2.5 z-20 flex max-w-[290px] items-center gap-2 rounded-full border border-sky-400/35 bg-[#0b0e14]/90 py-1 pr-1.5 pl-3 text-[10px] text-sky-100 shadow-lg backdrop-blur-md">
+              <span className="leading-snug">
+                Hide URL bar: tap <strong>Share → Add to Home Screen</strong>
+              </span>
+              <button
+                type="button"
+                aria-label="Dismiss fullscreen tip"
+                onClick={() => {
+                  setIosZenTipDismissed(true);
+                  try {
+                    window.sessionStorage.setItem('pianorain_ios_zen_tip_dismissed', '1');
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/10 text-slate-300 hover:text-white"
+              >
+                <X className="h-3 w-3" />
               </button>
             </div>
           )}

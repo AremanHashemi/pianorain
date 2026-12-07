@@ -76,7 +76,7 @@ export const StudioSettingsDrawer: React.FC = () => {
       {/* Slide-over Obsidian Sheet */}
       <div className="flex h-full w-full max-w-md flex-col border-l border-white/[0.1] bg-[#0e121c] shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
+        <div className="safe-top-drawer flex items-center justify-between border-b border-white/[0.08] px-5 pb-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-400/15 text-emerald-300">
               <SlidersHorizontal className="h-4 w-4" />
@@ -97,7 +97,7 @@ export const StudioSettingsDrawer: React.FC = () => {
         </div>
 
         {/* Scrollable Sections */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
+        <div className="safe-bottom-sheet flex-1 space-y-4 overflow-y-auto px-5 pt-5 text-xs">
           {/* 1. Keyboard & Display */}
           <section className="space-y-3.5 rounded-2xl border border-white/[0.08] bg-[#131826] p-4">
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
