@@ -294,9 +294,9 @@ export function sanitizeDeviceSettings(raw: unknown): DeviceSettings {
   const obj = raw as Partial<DeviceSettings>;
   const range =
     obj.keyboardRange === '25' ||
-    obj.keyboardRange === '37' ||
-    obj.keyboardRange === '61' ||
-    obj.keyboardRange === '88'
+      obj.keyboardRange === '37' ||
+      obj.keyboardRange === '61' ||
+      obj.keyboardRange === '88'
       ? obj.keyboardRange
       : DEFAULT_DEVICE_SETTINGS.keyboardRange;
 
@@ -416,29 +416,29 @@ export function sanitizeAccountProgress(raw: unknown): AccountProgressState {
 
   const practiceSessions: PracticeSessionRecord[] = Array.isArray(obj.practiceSessions)
     ? obj.practiceSessions
-        .filter((s): s is PracticeSessionRecord =>
-          Boolean(
-            s &&
-              typeof s === 'object' &&
-              typeof s.id === 'string' &&
-              s.id.length > 0 &&
-              s.id.length <= 80 &&
-              VALID_SESSION_MODES.has(s.mode)
-          )
+      .filter((s): s is PracticeSessionRecord =>
+        Boolean(
+          s &&
+          typeof s === 'object' &&
+          typeof s.id === 'string' &&
+          s.id.length > 0 &&
+          s.id.length <= 80 &&
+          VALID_SESSION_MODES.has(s.mode)
         )
-        .map((s) => ({
-          id: s.id,
-          mode: s.mode,
-          dateKey: typeof s.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.dateKey) ? s.dateKey : getTodayDateKey(),
-          startedAt: Math.max(0, Number(s.startedAt) || 0),
-          durationSec: Math.max(1, Math.min(7200, Math.round(Number(s.durationSec) || 1))),
-          label: String(s.label || 'Practice Session').slice(0, 160),
-          ...(s.itemId ? { itemId: String(s.itemId).slice(0, 80) } : {}),
-          ...(typeof s.accuracy === 'number' ? { accuracy: Math.max(0, Math.min(100, Math.round(s.accuracy))) } : {}),
-          ...(typeof s.xpEarned === 'number' ? { xpEarned: Math.max(0, Math.round(s.xpEarned)) } : {}),
-        }))
-        .sort((a, b) => b.startedAt - a.startedAt)
-        .slice(0, MAX_PRACTICE_SESSIONS)
+      )
+      .map((s) => ({
+        id: s.id,
+        mode: s.mode,
+        dateKey: typeof s.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.dateKey) ? s.dateKey : getTodayDateKey(),
+        startedAt: Math.max(0, Number(s.startedAt) || 0),
+        durationSec: Math.max(1, Math.min(7200, Math.round(Number(s.durationSec) || 1))),
+        label: String(s.label || 'Practice Session').slice(0, 160),
+        ...(s.itemId ? { itemId: String(s.itemId).slice(0, 80) } : {}),
+        ...(typeof s.accuracy === 'number' ? { accuracy: Math.max(0, Math.min(100, Math.round(s.accuracy))) } : {}),
+        ...(typeof s.xpEarned === 'number' ? { xpEarned: Math.max(0, Math.round(s.xpEarned)) } : {}),
+      }))
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .slice(0, MAX_PRACTICE_SESSIONS)
     : [];
 
   const customSongs: SongData[] = [];

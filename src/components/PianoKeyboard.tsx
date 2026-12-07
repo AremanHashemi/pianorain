@@ -43,6 +43,7 @@ export const PianoKeyboard: React.FC = () => {
     sustainActive,
     sustainLatched,
     setSustainLatched,
+    isMobile,
     isCompactLandscape,
     rotatedStage,
     triggerNoteOn,
@@ -176,21 +177,22 @@ export const PianoKeyboard: React.FC = () => {
     );
   }
 
+  const isMobileRotated = rotatedStage || isCompactLandscape;
+  const showQwertyHints = showComputerKeys && !compactLabels && !isMobile && !isMobileRotated;
   const showHideTab = (mode === 'daily-guide' || mode === 'progress') && !rotatedStage;
   const showSustainTab = mode !== 'falling-notes' && !rotatedStage;
 
-  // Responsive keyboard height: generous touch targets in portrait, balanced 38% in mobile landscape / rotated stage
+  // Responsive keyboard height: shorter on mobile landscape / rotated stage to maximize falling-note runway
   const keyboardHeightClass = rotatedStage
-    ? 'h-[38%] min-h-[108px] max-h-[164px]'
+    ? 'h-[26%] min-h-[76px] max-h-[108px]'
     : isCompactLandscape
-      ? 'h-[38dvh] min-h-[104px] max-h-[150px]'
+      ? 'h-[26dvh] min-h-[76px] max-h-[104px]'
       : 'h-36 sm:h-40';
 
   return (
     <div
-      className={`relative flex w-full shrink-0 flex-col select-none touch-none bg-[#080a0f] shadow-[0_-6px_28px_rgba(0,0,0,0.6)] ${keyboardHeightClass} ${
-        !rotatedStage ? 'safe-bottom' : ''
-      }`}
+      className={`relative flex w-full shrink-0 flex-col select-none touch-none bg-[#080a0f] shadow-[0_-6px_28px_rgba(0,0,0,0.6)] ${keyboardHeightClass} ${!rotatedStage ? 'safe-bottom' : ''
+        }`}
       onPointerMove={handleContainerPointerMove}
       onPointerUp={handlePointerEnd}
       onPointerCancel={handlePointerEnd}
@@ -206,17 +208,15 @@ export const PianoKeyboard: React.FC = () => {
           type="button"
           onClick={() => setSustainLatched(!sustainLatched)}
           aria-pressed={sustainActive}
-          className={`absolute -top-6 left-3 z-20 inline-flex items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-[10px] font-medium backdrop-blur transition-colors ${
-            sustainActive
+          className={`absolute -top-6 left-3 z-20 inline-flex items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-[10px] font-medium backdrop-blur transition-colors ${sustainActive
               ? 'border-amber-400/40 bg-amber-500/20 text-amber-200'
               : 'border-white/[0.1] bg-[#0c0f17]/95 text-slate-400 hover:text-slate-100'
-          }`}
+            }`}
           title="Toggle Sustain (Damper) Pedal — or hold Spacebar / press USB MIDI pedal"
         >
           <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              sustainActive ? 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.9)]' : 'bg-slate-600'
-            }`}
+            className={`h-1.5 w-1.5 rounded-full ${sustainActive ? 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.9)]' : 'bg-slate-600'
+              }`}
           />
           Sustain{sustainActive ? ' On' : ''}
         </button>
@@ -237,11 +237,10 @@ export const PianoKeyboard: React.FC = () => {
 
       {/* Flush Acoustic Crimson Felt Rail (warms to amber when sustain pedal is held) */}
       <div
-        className={`h-[3px] w-full shrink-0 transition-colors duration-150 ${
-          sustainActive
+        className={`h-[3px] w-full shrink-0 transition-colors duration-150 ${sustainActive
             ? 'bg-gradient-to-r from-amber-700 via-amber-400 to-amber-700 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
             : 'bg-gradient-to-r from-rose-950 via-red-800/90 to-rose-950'
-        }`}
+          }`}
       />
 
       <div className="relative min-h-0 flex-1 w-full touch-none">
@@ -284,34 +283,31 @@ export const PianoKeyboard: React.FC = () => {
                 left: `${key.x * 100}%`,
                 width: `${key.width * 100}%`,
               }}
-              className={`absolute top-0 bottom-0 flex touch-none flex-col items-center justify-end rounded-b-md border-r border-slate-400/70 pb-1.5 transition-colors duration-75 ${bgClass} ${
-                hint?.waiting ? 'ring-2 ring-inset ring-amber-400' : ''
-              }`}
+              className={`absolute top-0 bottom-0 flex touch-none flex-col items-center justify-end rounded-b-md border-r border-slate-400/70 transition-colors duration-75 ${isMobileRotated ? 'pb-1' : 'pb-1.5'} ${bgClass} ${hint?.waiting ? 'ring-2 ring-inset ring-amber-400' : ''
+                }`}
             >
               {/* Scale dot */}
               {hint?.scaleDot && !hint.finger && (
                 <span
-                  className={`mb-1 h-2.5 w-2.5 rounded-full ${
-                    hint.isRoot
+                  className={`mb-1 h-2.5 w-2.5 rounded-full ${hint.isRoot
                       ? 'bg-amber-500 ring-2 ring-amber-200'
                       : 'bg-emerald-600/80'
-                  }`}
+                    }`}
                 />
               )}
 
               {/* Finger Number Badge */}
               {showFingerNumbers && hint?.finger !== undefined && (
                 <span
-                  className={`mb-1 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white shadow ${
-                    hint.targetHand === 'left' ? 'bg-indigo-600' : 'bg-emerald-600'
-                  }`}
+                  className={`flex items-center justify-center rounded-full font-bold text-white shadow ${isMobileRotated ? 'mb-0.5 h-4 w-4 text-[9px]' : 'mb-1 h-5 w-5 text-[10px]'} ${hint.targetHand === 'left' ? 'bg-indigo-600' : 'bg-emerald-600'
+                    }`}
                 >
                   {hint.finger}
                 </span>
               )}
 
-              {/* Computer keyboard key hint */}
-              {showComputerKeys && qwerty && !compactLabels && (
+              {/* Computer keyboard key hint (desktop only) */}
+              {showQwertyHints && qwerty && (
                 <span className="mb-0.5 rounded bg-slate-800/15 px-1 font-mono text-[9px] font-semibold text-slate-600">
                   {qwerty}
                 </span>
@@ -320,15 +316,13 @@ export const PianoKeyboard: React.FC = () => {
               {/* Note Name Label */}
               {showNoteLabels && (!compactLabels || isC) && (
                 <span
-                  className={`font-mono leading-none font-semibold ${
-                    compactLabels ? 'text-[8px]' : 'text-[10px]'
-                  } ${
-                    isMiddleC
+                  className={`font-mono leading-none font-semibold ${compactLabels || isMobileRotated ? 'text-[8px]' : 'text-[10px]'
+                    } ${isMiddleC
                       ? 'rounded bg-amber-500/20 px-1 py-0.5 text-amber-800'
                       : active
                         ? 'text-slate-950'
                         : 'text-slate-500'
-                  }`}
+                    }`}
                 >
                   {midiToNoteName(key.midi)}
                 </span>
@@ -374,15 +368,13 @@ export const PianoKeyboard: React.FC = () => {
                 left: `${key.x * 100}%`,
                 width: `${key.width * 100}%`,
               }}
-              className={`absolute top-0 z-10 flex h-[62%] touch-none flex-col items-center justify-end rounded-b-md border-x border-b border-slate-950 pb-1.5 shadow-[0_5px_10px_rgba(0,0,0,0.65)] transition-colors duration-75 ${bgClass} ${
-                hint?.waiting ? 'ring-2 ring-amber-300' : ''
-              }`}
+              className={`absolute top-0 z-10 flex touch-none flex-col items-center justify-end rounded-b-md border-x border-b border-slate-950 shadow-[0_5px_10px_rgba(0,0,0,0.65)] transition-colors duration-75 ${isMobileRotated ? 'h-[58%] pb-1' : 'h-[62%] pb-1.5'} ${bgClass} ${hint?.waiting ? 'ring-2 ring-amber-300' : ''
+                }`}
             >
               {hint?.scaleDot && !hint.finger && (
                 <span
-                  className={`mb-1 h-2 w-2 rounded-full ${
-                    hint.isRoot ? 'bg-amber-400 ring-2 ring-amber-200' : 'bg-emerald-400'
-                  }`}
+                  className={`mb-1 h-2 w-2 rounded-full ${hint.isRoot ? 'bg-amber-400 ring-2 ring-amber-200' : 'bg-emerald-400'
+                    }`}
                 />
               )}
 
@@ -392,7 +384,7 @@ export const PianoKeyboard: React.FC = () => {
                 </span>
               )}
 
-              {showComputerKeys && qwerty && !compactLabels && (
+              {showQwertyHints && qwerty && (
                 <span className="font-mono text-[8px] font-semibold text-slate-300/80">
                   {qwerty}
                 </span>

@@ -108,11 +108,10 @@ export const StudioSettingsDrawer: React.FC = () => {
                     key={id}
                     type="button"
                     onClick={() => setKeyboardRange(id)}
-                    className={`rounded-lg py-1.5 text-[11px] font-semibold transition-all ${
-                      keyboardRange === id
+                    className={`rounded-lg py-1.5 text-[11px] font-semibold transition-all ${keyboardRange === id
                         ? 'bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/40'
                         : 'text-slate-400 hover:text-slate-200'
-                    }`}
+                      }`}
                   >
                     {KEYBOARD_RANGES[id].shortLabel}
                   </button>
@@ -196,13 +195,12 @@ export const StudioSettingsDrawer: React.FC = () => {
                 <label className="font-medium text-slate-300">Piano Sound</label>
                 {PIANO_PRESETS[pianoPreset].usesSamples && (
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                      sampleStatus === 'ready'
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${sampleStatus === 'ready'
                         ? 'bg-emerald-400/15 text-emerald-300'
                         : sampleStatus === 'loading'
                           ? 'bg-amber-400/15 text-amber-300'
                           : 'bg-white/[0.06] text-slate-400'
-                    }`}
+                      }`}
                   >
                     {sampleStatus === 'ready'
                       ? 'Yamaha C5 Ready'
@@ -220,11 +218,10 @@ export const StudioSettingsDrawer: React.FC = () => {
                     key={preset.id}
                     type="button"
                     onClick={() => setPianoPreset(preset.id)}
-                    className={`rounded-lg px-2.5 py-1.5 text-left transition-all ${
-                      pianoPreset === preset.id
+                    className={`rounded-lg px-2.5 py-1.5 text-left transition-all ${pianoPreset === preset.id
                         ? 'bg-emerald-400/15 text-emerald-200 ring-1 ring-emerald-400/40'
                         : 'text-slate-400 hover:bg-white/[0.03] hover:text-slate-200'
-                    }`}
+                      }`}
                   >
                     <div className="text-[11px] font-semibold">{preset.label}</div>
                     <div className="text-[9px] text-slate-400 line-clamp-1">

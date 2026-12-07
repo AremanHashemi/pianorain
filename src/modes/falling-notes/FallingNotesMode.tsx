@@ -818,24 +818,28 @@ export const FallingNotesMode: React.FC = () => {
         .join(' + ')
       : '';
 
-  const effectiveZen = zenMode || isCompactLandscape || rotatedStage;
+  const isMobileRotated = isCompactLandscape || rotatedStage;
+  const effectiveZen = zenMode || isMobileRotated;
+  const isFullMobileZen = isMobileRotated && zenMode;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Main Full-Width Trainer Stage (matches PianoKeyboard 100% horizontally!) */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* Practice Transport Bar */}
-        <div
-          className={`no-scrollbar flex flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-white/[0.08] bg-[#0c0f17]/95 backdrop-blur-md transition-all md:flex-wrap ${effectiveZen ? 'px-2.5 py-1 opacity-75 hover:opacity-100' : 'px-3 py-1.5 sm:px-3.5 sm:py-2'
-            }`}
-        >
+        {/* Practice Transport Bar (completely hidden in Mobile Rotated Zen for 100% stage space) */}
+        {!isFullMobileZen && (
+          <div
+            data-testid="falling-notes-transport"
+            className={`no-scrollbar flex flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-white/[0.08] bg-[#0c0f17]/95 backdrop-blur-md transition-all md:flex-wrap ${effectiveZen ? 'px-2.5 py-1 opacity-75 hover:opacity-100' : 'px-3 py-1.5 sm:px-3.5 sm:py-2'
+              }`}
+          >
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {!effectiveZen && (
               <button
                 onClick={() => setLibraryOpen((o) => !o)}
                 className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 ${libraryOpen
-                    ? 'border-emerald-400/35 bg-emerald-400/15 text-emerald-200'
-                    : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
+                  ? 'border-emerald-400/35 bg-emerald-400/15 text-emerald-200'
+                  : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
                   }`}
                 title="Toggle Song Library"
               >
@@ -885,8 +889,8 @@ export const FallingNotesMode: React.FC = () => {
                   aria-label={opt.label}
                   onClick={() => handlePracticeStyleChange(opt.id)}
                   className={`flex items-center gap-1 rounded-full px-2 py-1 font-medium transition-colors sm:px-2.5 ${practiceStyle === opt.id
-                      ? 'bg-emerald-400/18 text-emerald-200'
-                      : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-emerald-400/18 text-emerald-200'
+                    : 'text-slate-400 hover:text-slate-200'
                     }`}
                 >
                   {opt.id === 'listen' && <Headphones className="h-3 w-3" />}
@@ -901,15 +905,15 @@ export const FallingNotesMode: React.FC = () => {
                 {/* Hand Isolation */}
                 <div className="flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#080a0f] p-0.5 text-[11px]">
                   <Hand className="ml-1.5 h-3 w-3 text-slate-500" />
-                  {(['both', 'right', 'left'] as HandFilter[]).map((h) => (
+                  {(['both', 'left', 'right'] as HandFilter[]).map((h) => (
                     <button
                       key={h}
                       onClick={() => setHandFilter(h)}
                       className={`rounded-full px-2 py-1 font-medium capitalize transition-colors ${handFilter === h
-                          ? h === 'left'
-                            ? 'bg-indigo-400/22 text-indigo-200'
-                            : 'bg-emerald-400/18 text-emerald-200'
-                          : 'text-slate-400 hover:text-slate-200'
+                        ? h === 'left'
+                          ? 'bg-indigo-400/22 text-indigo-200'
+                          : 'bg-emerald-400/18 text-emerald-200'
+                        : 'text-slate-400 hover:text-slate-200'
                         }`}
                     >
                       {h}
@@ -959,8 +963,8 @@ export const FallingNotesMode: React.FC = () => {
                       type="button"
                       onClick={() => setTempoLadder((v) => !v)}
                       className={`flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-mono font-semibold transition-colors ${tempoLadder
-                          ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
-                          : 'text-slate-400 hover:text-white'
+                        ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/40'
+                        : 'text-slate-400 hover:text-white'
                         }`}
                       title="Tempo Ladder: automatically increase speed +5% after each clean (>=90%) loop pass"
                     >
@@ -989,8 +993,8 @@ export const FallingNotesMode: React.FC = () => {
                     type="button"
                     onClick={() => setShowChordsOverlay((v) => !v)}
                     className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${showChordsOverlay
-                        ? 'border-indigo-400/40 bg-indigo-400/15 text-indigo-200'
-                        : 'border-white/[0.1] bg-white/[0.04] text-slate-400 hover:text-white'
+                      ? 'border-indigo-400/40 bg-indigo-400/15 text-indigo-200'
+                      : 'border-white/[0.1] bg-white/[0.04] text-slate-400 hover:text-white'
                       }`}
                     title="Show live chord symbols while playing"
                   >
@@ -1008,8 +1012,8 @@ export const FallingNotesMode: React.FC = () => {
                 onClick={() => setFitToSong(!fitToSong)}
                 aria-pressed={fitToSong}
                 className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${fitToSong
-                    ? 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200'
-                    : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
+                  ? 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200'
+                  : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
                   }`}
                 title={
                   fitToSong
@@ -1029,8 +1033,8 @@ export const FallingNotesMode: React.FC = () => {
                 onClick={toggleRotatedStage}
                 aria-pressed={rotatedStage}
                 className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${rotatedStage
-                    ? 'border-sky-400/45 bg-sky-400/15 text-sky-200'
-                    : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
+                  ? 'border-sky-400/45 bg-sky-400/15 text-sky-200'
+                  : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
                   }`}
                 title={
                   rotatedStage
@@ -1043,27 +1047,27 @@ export const FallingNotesMode: React.FC = () => {
               </button>
             )}
 
-            {/* Zen Practice Toggle */}
-            {!rotatedStage && (
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !zenMode;
-                  setZenMode(next);
-                  if (next) setLibraryOpen(false);
-                }}
-                className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${zenMode
-                    ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
-                    : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
-                  }`}
-                title={zenMode ? 'Exit Zen Mode' : 'Distraction-free Zen Practice Mode'}
-              >
-                {zenMode ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-                <span className="hidden sm:inline">{zenMode ? 'Exit Zen' : 'Zen'}</span>
-              </button>
-            )}
+            {/* Zen Practice Toggle (also available in Rotated Stage to hide all top chrome) */}
+            <button
+              type="button"
+              aria-label={zenMode ? 'Exit Zen' : 'Zen'}
+              onClick={() => {
+                const next = !zenMode;
+                setZenMode(next);
+                if (next) setLibraryOpen(false);
+              }}
+              className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${zenMode
+                ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
+                : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
+                }`}
+              title={zenMode ? 'Exit Zen Mode' : 'Distraction-free Zen Practice Mode'}
+            >
+              {zenMode ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+              <span className="hidden sm:inline">{zenMode ? 'Exit Zen' : 'Zen'}</span>
+            </button>
           </div>
         </div>
+        )}
 
         {/* Timeline Scrubber (hidden in Zen / Compact Landscape / Rotated Stage for maximum vertical stage) */}
         {!effectiveZen && (
@@ -1258,26 +1262,53 @@ export const FallingNotesMode: React.FC = () => {
             </aside>
           )}
 
-          {/* Floating Legend & Mic Hint */}
-          <div className="pointer-events-none absolute top-3 right-3 flex flex-wrap items-center justify-end gap-2">
-            <span className="flex items-center gap-1.5 rounded-full border border-slate-800 bg-[#0b0e14]/85 px-2.5 py-1 text-[11px] text-slate-300 backdrop-blur">
-              <span className="h-2 w-2 rounded-full bg-emerald-400" /> Right Hand
-            </span>
-            <span className="flex items-center gap-1.5 rounded-full border border-slate-800 bg-[#0b0e14]/85 px-2.5 py-1 text-[11px] text-slate-300 backdrop-blur">
-              <span className="h-2 w-2 rounded-full bg-indigo-400" /> Left Hand
-            </span>
-            {!micRunning && (
+          {/* Minimal Floating Corner Controls when all top bars are hidden in Mobile Rotated Zen */}
+          {isFullMobileZen && (
+            <div className="absolute top-2 left-2 z-20 flex items-center gap-1.5 opacity-45 transition-opacity hover:opacity-100 focus-within:opacity-100">
               <button
-                onClick={() => setCalibrationOpen(true)}
-                className="pointer-events-auto rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-[11px] font-medium text-amber-200 backdrop-blur hover:bg-amber-500/25"
+                type="button"
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+                onClick={togglePlay}
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-400/90 text-slate-950 shadow-md backdrop-blur"
+                title={isPlaying ? 'Pause' : 'Play'}
               >
-                Tip: Enable Mic to play with your digital piano
+                {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                aria-label="Exit Zen"
+                onClick={() => setZenMode(false)}
+                className="flex items-center gap-1 rounded-full border border-white/15 bg-[#0b0e14]/80 px-2.5 py-1 text-[10px] font-semibold text-amber-200 shadow-md backdrop-blur"
+                title="Exit Zen Mode"
+              >
+                <Minimize2 className="h-3 w-3" />
+                <span>Exit Zen</span>
+              </button>
+            </div>
+          )}
 
-          {/* Live Harmonic Chord Pill (Top Center) */}
-          {showChordsOverlay && activeChord && (
+          {/* Floating Legend & Mic Hint (hidden when rotated sideways on mobile to maximize waterfall space) */}
+          {!isMobileRotated && (
+            <div className="pointer-events-none absolute top-3 right-3 flex flex-wrap items-center justify-end gap-2">
+              <span className="flex items-center gap-1.5 rounded-full border border-slate-800 bg-[#0b0e14]/85 px-2.5 py-1 text-[11px] text-slate-300 backdrop-blur">
+                <span className="h-2 w-2 rounded-full bg-indigo-400" /> Left Hand
+              </span>
+              <span className="flex items-center gap-1.5 rounded-full border border-slate-800 bg-[#0b0e14]/85 px-2.5 py-1 text-[11px] text-slate-300 backdrop-blur">
+                <span className="h-2 w-2 rounded-full bg-emerald-400" /> Right Hand
+              </span>
+              {!micRunning && (
+                <button
+                  onClick={() => setCalibrationOpen(true)}
+                  className="pointer-events-auto rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-[11px] font-medium text-amber-200 backdrop-blur hover:bg-amber-500/25"
+                >
+                  Tip: Enable Mic to play with your digital piano
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Live Harmonic Chord Pill (hidden when rotated sideways on mobile to maximize waterfall space) */}
+          {!isMobileRotated && showChordsOverlay && activeChord && (
             <div className="pointer-events-none absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-indigo-400/35 bg-[#0b0e14]/88 px-3.5 py-1 text-xs shadow-lg backdrop-blur">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300/80">
                 Harmony
@@ -1295,10 +1326,10 @@ export const FallingNotesMode: React.FC = () => {
           {practiceStyle === 'flow' && timingFeedback && (
             <div
               className={`pointer-events-none absolute bottom-5 left-1/2 z-10 -translate-x-1/2 rounded-full border px-3.5 py-1 text-xs font-semibold shadow-lg backdrop-blur ${timingFeedback.grade === 'perfect'
-                  ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
-                  : timingFeedback.grade === 'good'
-                    ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
-                    : 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                : timingFeedback.grade === 'good'
+                  ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                  : 'border-amber-400/50 bg-amber-500/20 text-amber-200'
                 }`}
             >
               {timingFeedback.label}

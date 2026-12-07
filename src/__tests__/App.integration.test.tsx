@@ -177,10 +177,23 @@ describe('PianoRain App Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Fit /i }));
     expect(document.querySelectorAll('[data-midi]').length).toBe(61);
 
-    // Rotate enters full-screen 90-degree landscape stage with auto Fit-to-Song
+    // Rotate enters full-screen 90-degree landscape stage with auto Fit-to-Song,
+    // shorter keyboard, and hidden Harmony / Left Hand / Right Hand overlays
     fireEvent.click(screen.getByRole('button', { name: /^Rotate$/i }));
     expect(document.querySelector('[data-rotated-stage="true"]')).toBeTruthy();
     expect(document.querySelectorAll('[data-midi]').length).toBeLessThan(61);
+    expect(screen.queryByText('Right Hand')).toBeNull();
+    expect(screen.queryByText('Left Hand')).toBeNull();
+    expect(screen.queryByText('Harmony')).toBeNull();
+    const kbRegion = screen.getByRole('region', { name: 'Interactive Piano Keyboard' });
+    expect(kbRegion.className).toContain('h-[26%]');
+
+    // Zen while rotated removes all top bars completely (transport bar + header)
+    fireEvent.click(screen.getByRole('button', { name: /^Zen$/i }));
+    expect(screen.queryByTestId('falling-notes-transport')).toBeNull();
+    expect(document.querySelector('header')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Exit Zen$/i }));
+    expect(screen.getByTestId('falling-notes-transport')).toBeTruthy();
 
     // Multi-touch chord works simultaneously with distinct pointerIds
     const c4 = document.querySelector('[data-midi="60"]') as HTMLElement | null;

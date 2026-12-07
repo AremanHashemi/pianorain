@@ -82,11 +82,10 @@ export const TopBar: React.FC = () => {
   return (
     <header
       data-zen={compactBar ? 'true' : 'false'}
-      className={`safe-top relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] backdrop-blur-md transition-all duration-200 ${
-        compactBar
+      className={`safe-top relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] backdrop-blur-md transition-all duration-200 ${compactBar
           ? 'min-h-9 bg-[#0a0d14]/75 px-2.5 py-1 opacity-75 hover:opacity-100'
           : 'min-h-14 bg-[#0a0d14]/90 px-3 py-1.5 sm:px-5'
-      }`}
+        }`}
     >
       {/* Left: Sidebar Toggle + Contextual Mode Heading */}
       <div className="flex min-w-0 items-center gap-2">
@@ -95,9 +94,8 @@ export const TopBar: React.FC = () => {
           onClick={() => setNavCollapsed(!navCollapsed)}
           aria-label={navCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           title={navCollapsed ? 'Expand left sidebar' : 'Collapse left sidebar'}
-          className={`flex shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#121622] text-slate-300 transition-colors hover:border-emerald-400/40 hover:text-white ${
-            compactBar ? 'h-6 w-6' : 'h-8 w-8'
-          }`}
+          className={`flex shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#121622] text-slate-300 transition-colors hover:border-emerald-400/40 hover:text-white ${compactBar ? 'h-6 w-6' : 'h-8 w-8'
+            }`}
         >
           {navCollapsed ? (
             <PanelLeftOpen className={compactBar ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
@@ -108,9 +106,8 @@ export const TopBar: React.FC = () => {
 
         <div className="min-w-0 leading-tight">
           <h1
-            className={`truncate font-semibold tracking-tight ${
-              compactBar ? 'text-xs text-slate-200' : 'text-sm text-white'
-            }`}
+            className={`truncate font-semibold tracking-tight ${compactBar ? 'text-xs text-slate-200' : 'text-sm text-white'
+              }`}
           >
             {currentHeader.title}
           </h1>
@@ -146,9 +143,8 @@ export const TopBar: React.FC = () => {
             className="hidden items-center gap-1.5 rounded-full border border-amber-400/20 bg-amber-400/[0.08] px-3 py-1.5 text-[11px] font-semibold transition-colors hover:border-amber-400/40 md:flex"
           >
             <Flame
-              className={`h-3.5 w-3.5 ${
-                dailyProgress.currentStreak > 0 ? 'text-amber-300' : 'text-slate-500'
-              }`}
+              className={`h-3.5 w-3.5 ${dailyProgress.currentStreak > 0 ? 'text-amber-300' : 'text-slate-500'
+                }`}
             />
             <span className="font-mono text-amber-200">{dailyProgress.currentStreak}d</span>
             <span className="text-white/15">·</span>
@@ -171,20 +167,17 @@ export const TopBar: React.FC = () => {
 
         {/* Digital Piano Mic & Live Pitch Pill */}
         <div
-          className={`flex items-center gap-1 rounded-full border border-white/[0.09] bg-[#121622] ${
-            compactBar ? 'p-0.5' : 'p-1'
-          }`}
+          className={`flex items-center gap-1 rounded-full border border-white/[0.09] bg-[#121622] ${compactBar ? 'p-0.5' : 'p-1'
+            }`}
         >
           <button
             type="button"
             onClick={() => (micRunning ? void stopMic() : void startMic())}
-            className={`flex items-center gap-1.5 rounded-full font-semibold transition-all ${
-              compactBar ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs sm:px-3'
-            } ${
-              micRunning
+            className={`flex items-center gap-1.5 rounded-full font-semibold transition-all ${compactBar ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs sm:px-3'
+              } ${micRunning
                 ? 'mic-pulse bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/40'
                 : 'bg-white/[0.06] text-slate-200 hover:bg-white/[0.12]'
-            }`}
+              }`}
             title={
               micRunning
                 ? 'Stop listening to digital piano microphone'
@@ -208,13 +201,12 @@ export const TopBar: React.FC = () => {
                 {[0.18, 0.36, 0.56, 0.78].map((thresh, i) => (
                   <span
                     key={i}
-                    className={`w-1 rounded-full transition-all duration-75 ${
-                      micTelemetry.level >= thresh
+                    className={`w-1 rounded-full transition-all duration-75 ${micTelemetry.level >= thresh
                         ? i >= 3
                           ? 'bg-amber-400'
                           : 'bg-emerald-400'
                         : 'bg-white/15'
-                    }`}
+                      }`}
                     style={{ height: `${35 + i * 16}%` }}
                   />
                 ))}
@@ -245,11 +237,10 @@ export const TopBar: React.FC = () => {
                 ? 'Echo-Guard ON: App piano synth muted while mic listens (prevents speaker feedback)'
                 : 'Echo-Guard OFF: App synth plays aloud (recommended with headphones)'
             }
-            className={`rounded-full transition-colors ${compactBar ? 'p-1' : 'p-1.5'} ${
-              echoGuard
+            className={`rounded-full transition-colors ${compactBar ? 'p-1' : 'p-1.5'} ${echoGuard
                 ? 'text-emerald-400 hover:bg-white/[0.06]'
                 : 'text-slate-500 hover:bg-white/[0.06] hover:text-slate-300'
-            }`}
+              }`}
           >
             {echoGuard ? (
               <Shield className={compactBar ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
@@ -275,13 +266,11 @@ export const TopBar: React.FC = () => {
         <button
           type="button"
           onClick={() => setSettingsOpen(!settingsOpen)}
-          className={`flex items-center justify-center rounded-full border transition-colors ${
-            compactBar ? 'h-7 w-7' : 'h-9 w-9'
-          } ${
-            settingsOpen
+          className={`flex items-center justify-center rounded-full border transition-colors ${compactBar ? 'h-7 w-7' : 'h-9 w-9'
+            } ${settingsOpen
               ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-300'
               : 'border-white/[0.09] bg-[#121622] text-slate-300 hover:border-white/[0.18] hover:text-white'
-          }`}
+            }`}
           title="Keyboard & Studio Settings"
         >
           <SlidersHorizontal className={compactBar ? 'h-3.5 w-3.5' : 'h-4 w-4'} />

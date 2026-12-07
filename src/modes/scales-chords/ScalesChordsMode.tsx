@@ -533,7 +533,7 @@ export const ScalesChordsMode: React.FC = () => {
                 <div>
                   <label className="mb-1.5 block text-xs text-slate-400">Hand & Fingering</label>
                   <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#0b0e14] p-1 text-xs">
-                    {(['right', 'left'] as const).map((h) => (
+                    {(['left', 'right'] as const).map((h) => (
                       <button
                         key={h}
                         onClick={() => setScaleHand(h)}
@@ -783,7 +783,7 @@ export const ScalesChordsMode: React.FC = () => {
                 <div>
                   <label className="mb-1.5 block text-xs text-slate-400">Hand</label>
                   <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#0b0e14] p-1 text-[11px]">
-                    {(['right', 'left'] as const).map((h) => (
+                    {(['left', 'right'] as const).map((h) => (
                       <button
                         key={h}
                         onClick={() => setChordHand(h)}
