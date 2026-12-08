@@ -32,13 +32,15 @@ export function detectIosEnvironment(): IosEnvironmentInfo {
       window.matchMedia('(display-mode: fullscreen)').matches);
   const isStandalone = navStandalone || mediaStandalone;
 
-  // All notched / Dynamic Island iPhones (iPhone X through 16 Pro Max) have longest screen edge >= 812pt
-  // and shortest edge < 500pt (excluding iPhone SE/8 at 375x667 and iPads at >= 744pt short edge).
+  // All notched / Dynamic Island iPhones (iPhone X through 16 Pro Max, including Display Zoom 320x693)
+  // have shortest edge < 500pt and either longEdge >= 812pt or a tall >= 2.0 aspect ratio
+  // (excluding 16:9 iPhone SE/8 at 1.78 and iPads at >= 744pt short edge).
   const sw = window.screen?.width || window.innerWidth || 0;
   const sh = window.screen?.height || window.innerHeight || 0;
   const longEdge = Math.max(sw, sh);
   const shortEdge = Math.min(sw, sh);
-  const isNotchedIOS = isIOS && shortEdge > 0 && shortEdge < 500 && longEdge >= 812;
+  const isNotchedIOS =
+    isIOS && shortEdge > 0 && shortEdge < 500 && (longEdge >= 812 || longEdge / shortEdge >= 2.0);
 
   return { isIOS, isStandalone, isNotchedIOS };
 }

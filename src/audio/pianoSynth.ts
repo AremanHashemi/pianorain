@@ -81,8 +81,21 @@ export class PianoSynthEngine {
   }
 
   public setMicActive(active: boolean): void {
+    const changed = this.micActive !== active;
     this.micActive = active;
-    this.configureMobileAudioSession(false);
+    // On iOS/WebKit, suspend any running 'playback' AudioContext before entering 'play-and-record'
+    // so AVAudioSession category renegotiation does not lock out getUserMedia in Home Screen PWAs.
+    if (active && changed && this.ctx && this.isTouchOrIOSDevice()) {
+      this.stopAll();
+      try {
+        if ((this.ctx.state as string) === 'running' && typeof this.ctx.suspend === 'function') {
+          void this.ctx.suspend().catch(() => { });
+        }
+      } catch {
+        // ignore
+      }
+    }
+    this.configureMobileAudioSession(changed);
   }
 
   private configureMobileAudioSession(forceCycle = false): void {

@@ -538,9 +538,11 @@ describe('UI Regression Suite — Desktop & iOS Web App Flows', () => {
           // Selecting a mode auto-closes the mobile nav drawer
           expect(screen.queryByLabelText('Studio Navigation')).toBeNull();
 
-          // Audio Capsule sheet: Echo-Guard toggle + shortcut to All Settings
+          // Audio Capsule sheet: must be portaled outside <header> (not trapped by backdrop-blur-md!)
           fireEvent.click(screen.getByTestId('mobile-audio-capsule'));
           const audioDialog = screen.getByRole('dialog', { name: 'Audio and Microphone Controls' });
+          expect(audioDialog.closest('header')).toBeNull();
+          expect(audioDialog.parentElement).toBe(document.body);
           expect(within(audioDialog).getByText(/Silent Switch/i)).toBeTruthy();
           fireEvent.click(within(audioDialog).getByRole('button', { name: /Echo-Guard/i }));
           fireEvent.click(within(audioDialog).getByRole('button', { name: /All Settings/i }));
@@ -549,6 +551,21 @@ describe('UI Regression Suite — Desktop & iOS Web App Flows', () => {
           expect(screen.getByRole('dialog', { name: 'Studio Settings' })).toBeTruthy();
           fireEvent.click(screen.getByRole('button', { name: 'Back to Studio' }));
           expect(screen.queryByRole('dialog', { name: 'Studio Settings' })).toBeNull();
+        }
+      );
+
+      // Display Zoom iPhone (320x693, aspect ratio 2.17 >= 2.0) must still detect ios-notched for Dynamic Island clearance
+      withViewportEnv(
+        {
+          width: 320,
+          height: 693,
+          userAgent: IPHONE_UA,
+          standalone: true,
+          screen: { width: 320, height: 693 },
+        },
+        () => {
+          expect(document.documentElement.classList.contains('ios-standalone')).toBe(true);
+          expect(document.documentElement.classList.contains('ios-notched')).toBe(true);
         }
       );
     });

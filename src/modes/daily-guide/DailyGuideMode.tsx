@@ -753,7 +753,7 @@ export const DailyGuideMode: React.FC = () => {
             <div
               className={
                 isMobile
-                  ? 'fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm'
+                  ? 'safe-top fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm'
                   : 'contents'
               }
             >

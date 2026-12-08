@@ -20,15 +20,13 @@
 
   /* Guaranteed iOS Home Screen standalone notch / Dynamic Island floor even when WebKit
      cold-starts `env(safe-area-inset-top)` at 0px under `black-translucent`. */
-  @media (orientation: portrait) {
-    html.ios-standalone {
-      --safe-top: max(env(safe-area-inset-top, 0px), 24px);
-    }
+  html.ios-standalone {
+    --safe-top: max(env(safe-area-inset-top, 0px), 24px);
+  }
 
-    html.ios-standalone.ios-notched {
-      --safe-top: max(env(safe-area-inset-top, 0px), 59px);
-      --safe-bottom: max(env(safe-area-inset-bottom, 0px), 20px);
-    }
+  html.ios-standalone.ios-notched {
+    --safe-top: max(env(safe-area-inset-top, 0px), 62px);
+    --safe-bottom: max(env(safe-area-inset-bottom, 0px), 20px);
   }
 
   @media (orientation: landscape) {
@@ -37,6 +35,7 @@
     }
 
     html.ios-standalone.ios-notched {
+      --safe-top: env(safe-area-inset-top, 0px);
       --safe-left: max(env(safe-area-inset-left, 0px), 48px);
       --safe-right: max(env(safe-area-inset-right, 0px), 48px);
       --safe-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
@@ -170,15 +169,15 @@ input[type="range"] {
    breathing room below the Dynamic Island / notch and above the Home Indicator without
    wiping out Tailwind padding utilities or creating oversized black gaps. */
 .safe-top {
-  padding-top: calc(var(--safe-top) + 0.375rem);
+  padding-top: calc(var(--safe-top) + 0.5rem);
 }
 
 .safe-top-tight {
-  padding-top: calc(var(--safe-top) + 0.25rem);
+  padding-top: calc(var(--safe-top) + 0.375rem);
 }
 
 .safe-top-drawer {
-  padding-top: calc(var(--safe-top) + 0.75rem);
+  padding-top: calc(var(--safe-top) + 0.875rem);
 }
 
 .safe-bottom {

@@ -254,12 +254,16 @@ export class MicInputEngine {
 
   private async acquireMediaStream(preferredDeviceId?: string): Promise<MediaStream> {
     const ios = detectIosEnvironment();
-    // iOS 16.4+ Safari / Home Screen PWA: switch audioSession to 'play-and-record' synchronously
-    // BEFORE calling getUserMedia so WebKit does not reject capture under a 'playback' session.
+    // iOS 16.4+ Safari / Home Screen PWA: cycle audioSession cleanly ('auto' -> 'play-and-record')
+    // synchronously inside the tap gesture BEFORE calling getUserMedia so WebKit does not reject
+    // capture due to a stale 'playback' AVAudioSession lock.
     try {
       const nav = navigator as NavigatorWithAudioSession;
       if (nav.audioSession) {
-        nav.audioSession.type = 'play-and-record';
+        if (nav.audioSession.type !== 'play-and-record') {
+          nav.audioSession.type = 'auto';
+          nav.audioSession.type = 'play-and-record';
+        }
       }
     } catch {
       // ignore on browsers without audioSession
@@ -280,9 +284,28 @@ export class MicInputEngine {
       );
     };
 
-    // On iOS, deviceIds rotate across Home Screen/Safari launches and using `{ exact }` triggers
-    // an async rejection that expires the transient user gesture before the permission prompt.
-    const targetId = ios.isIOS ? undefined : preferredDeviceId || this.config.deviceId;
+    // On iOS Safari & Home Screen PWAs, request minimal `{ audio: true }` FIRST directly inside
+    // the user tap gesture (WebKit standalone can reject explicit boolean constraints with
+    // NotAllowedError / hardware routing errors), then apply raw musical constraints best-effort
+    // on the live track after permission is granted.
+    if (ios.isIOS) {
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: false,
+        });
+      } catch (err) {
+        throw this.formatMicPermissionError(err);
+      }
+      const track = stream.getAudioTracks()[0];
+      if (track && typeof track.applyConstraints === 'function') {
+        void track.applyConstraints(rawMusicConstraints).catch(() => { });
+      }
+      return stream;
+    }
+
+    const targetId = preferredDeviceId || this.config.deviceId;
     if (targetId) {
       try {
         return await navigator.mediaDevices.getUserMedia({
@@ -298,8 +321,6 @@ export class MicInputEngine {
     }
 
     try {
-      // On iOS standalone PWAs, keep constraints minimal first when needed, while still disabling
-      // speech processing for raw piano acoustics.
       return await navigator.mediaDevices.getUserMedia({
         audio: rawMusicConstraints,
         video: false,
@@ -406,31 +427,44 @@ export class MicInputEngine {
       );
     }
 
-    // Switch iOS 16.4+ audioSession to 'play-and-record' synchronously BEFORE creating AudioContext
-    // or calling getUserMedia so WebKit does not reject capture under a 'playback' session.
+    // Switch iOS 16.4+ audioSession to 'play-and-record' synchronously BEFORE calling getUserMedia
+    // so WebKit does not reject capture under a 'playback' session.
     try {
       const nav = navigator as NavigatorWithAudioSession;
-      if (nav.audioSession) {
+      if (nav.audioSession && nav.audioSession.type !== 'play-and-record') {
+        nav.audioSession.type = 'auto';
         nav.audioSession.type = 'play-and-record';
       }
     } catch {
       // ignore on browsers without audioSession
     }
 
-    // Create & unlock AudioContext synchronously inside the user tap gesture BEFORE awaiting
-    // getUserMedia (iOS WebKit expires user activation while the permission dialog is open).
+    // On iOS, acquire MediaStream BEFORE constructing the capture AudioContext so WebKit does
+    // not spin up a conflicting CoreAudio output graph before the microphone prompt resolves.
+    const ios = detectIosEnvironment();
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const nextCtx = new AudioCtx();
-    const resumePromise = nextCtx.state === 'suspended' ? nextCtx.resume().catch(() => { }) : null;
+
+    let nextCtx: AudioContext | null = null;
+    let resumePromise: Promise<void> | null = null;
+
+    if (!ios.isIOS) {
+      nextCtx = new AudioCtx();
+      resumePromise = nextCtx.state === 'suspended' ? nextCtx.resume().catch(() => { }) : null;
+    }
 
     let acquiredStream: MediaStream;
     try {
       acquiredStream = await this.acquireMediaStream(deviceId);
     } catch (err) {
-      void nextCtx.close().catch(() => { });
+      if (nextCtx) void nextCtx.close().catch(() => { });
       throw err;
+    }
+
+    if (!nextCtx) {
+      nextCtx = new AudioCtx();
+      resumePromise = nextCtx.state === 'suspended' ? nextCtx.resume().catch(() => { }) : null;
     }
 
     this.stream = acquiredStream;

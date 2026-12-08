@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Flame,
   Keyboard,
@@ -85,6 +86,7 @@ export const TopBar: React.FC = () => {
       : null;
 
   return (
+    <>
     <header
       data-zen={compactBar ? 'true' : 'false'}
       className={`relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] backdrop-blur-md transition-all duration-200 ${compactBar
@@ -175,6 +177,7 @@ export const TopBar: React.FC = () => {
           <button
             type="button"
             data-testid="mobile-audio-capsule"
+            data-mic-trigger="true"
             onClick={() => setAudioSheetOpen(true)}
             className={`flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all ${micRunning
               ? 'mic-pulse border-amber-400/45 bg-amber-400/15 text-amber-200'
@@ -305,107 +308,111 @@ export const TopBar: React.FC = () => {
           <SlidersHorizontal className={compactBar ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
         </button>
       </div>
-
-      {/* Mobile Smart Audio & Input Bottom Sheet */}
-      {audioSheetOpen && (
-        <div
-          className="fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Audio and Microphone Controls"
-        >
-          <div className="flex-1" onClick={() => setAudioSheetOpen(false)} />
-          <div className="safe-bottom-sheet rounded-t-3xl border-t border-white/[0.12] bg-[#121622] px-5 pt-3 shadow-2xl">
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
-            <div className="mb-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Volume2 className="h-4 w-4 text-emerald-400" />
-                <h2 className="text-sm font-bold text-white">Audio &amp; Piano Input</h2>
-              </div>
-              <button
-                type="button"
-                aria-label="Close audio controls"
-                onClick={() => setAudioSheetOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-slate-300"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div className="rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
-                iPhone tip: Make sure the side Silent Switch is turned off to hear piano playback.
-              </div>
-
-              {micError && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-rose-500/40 bg-rose-500/12 px-3 py-2.5 text-[11px] leading-relaxed text-rose-200"
-                >
-                  {micError}
-                </div>
-              )}
-
-              <button
-                type="button"
-                data-mic-trigger="true"
-                onClick={() => (micRunning ? void stopMic() : void startMic())}
-                className={`flex min-h-11 w-full items-center justify-between rounded-2xl border px-4 py-3 font-semibold ${micRunning
-                  ? 'border-amber-400/45 bg-amber-400/15 text-amber-100'
-                  : 'border-white/[0.1] bg-[#0b0e14] text-white'
-                  }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  {micRunning ? <Mic className="h-4 w-4 text-amber-300" /> : <MicOff className="h-4 w-4 text-slate-400" />}
-                  {micRunning ? 'Microphone Listening (Tap to Stop)' : 'Enable Piano Microphone'}
-                </span>
-                <span className="font-mono text-[11px] text-amber-300">
-                  {micRunning ? detectedLabel ?? 'Active' : 'Off'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setEchoGuard(!echoGuard)}
-                className="flex min-h-11 w-full items-center justify-between rounded-2xl border border-white/[0.1] bg-[#0b0e14] px-4 py-3 text-left"
-              >
-                <span className="pr-3">
-                  <span className="block font-semibold text-white">Echo-Guard</span>
-                  <span className="block text-[11px] text-slate-400">
-                    Mutes app piano speaker while mic listens to your real piano
-                  </span>
-                </span>
-                <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${echoGuard ? 'bg-emerald-400/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>
-                  {echoGuard ? 'ON' : 'OFF'}
-                </span>
-              </button>
-
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAudioSheetOpen(false);
-                    setCalibrationOpen(true);
-                  }}
-                  className="min-h-11 rounded-xl border border-white/[0.1] bg-white/[0.05] px-3 py-2 font-semibold text-slate-200"
-                >
-                  Calibrate Mic
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAudioSheetOpen(false);
-                    setSettingsOpen(true);
-                  }}
-                  className="min-h-11 rounded-xl border border-emerald-400/35 bg-emerald-400/15 px-3 py-2 font-semibold text-emerald-200"
-                >
-                  All Settings
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </header>
+
+      {/* Mobile Smart Audio & Input Bottom Sheet — portaled to document.body so header backdrop-filter never traps fixed positioning */}
+      {audioSheetOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="safe-top fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Audio and Microphone Controls"
+          >
+            <div className="flex-1" onClick={() => setAudioSheetOpen(false)} />
+            <div className="safe-bottom-sheet max-h-full overflow-y-auto rounded-t-3xl border-t border-white/[0.12] bg-[#121622] px-5 pt-3 shadow-2xl">
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
+              <div className="mb-4 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Volume2 className="h-4 w-4 text-emerald-400" />
+                  <h2 className="text-sm font-bold text-white">Audio &amp; Piano Input</h2>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close audio controls"
+                  onClick={() => setAudioSheetOpen(false)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-slate-300"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div className="rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                  iPhone tip: Make sure the side Silent Switch is turned off to hear piano playback.
+                </div>
+
+                {micError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-rose-500/40 bg-rose-500/12 px-3 py-2.5 text-[11px] leading-relaxed text-rose-200"
+                  >
+                    {micError}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  data-mic-trigger="true"
+                  onClick={() => (micRunning ? void stopMic() : void startMic())}
+                  className={`flex min-h-11 w-full items-center justify-between rounded-2xl border px-4 py-3 font-semibold ${micRunning
+                    ? 'border-amber-400/45 bg-amber-400/15 text-amber-100'
+                    : 'border-white/[0.1] bg-[#0b0e14] text-white'
+                    }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    {micRunning ? <Mic className="h-4 w-4 text-amber-300" /> : <MicOff className="h-4 w-4 text-slate-400" />}
+                    {micRunning ? 'Microphone Listening (Tap to Stop)' : 'Enable Piano Microphone'}
+                  </span>
+                  <span className="font-mono text-[11px] text-amber-300">
+                    {micRunning ? detectedLabel ?? 'Active' : 'Off'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setEchoGuard(!echoGuard)}
+                  className="flex min-h-11 w-full items-center justify-between rounded-2xl border border-white/[0.1] bg-[#0b0e14] px-4 py-3 text-left"
+                >
+                  <span className="pr-3">
+                    <span className="block font-semibold text-white">Echo-Guard</span>
+                    <span className="block text-[11px] text-slate-400">
+                      Mutes app piano speaker while mic listens to your real piano
+                    </span>
+                  </span>
+                  <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${echoGuard ? 'bg-emerald-400/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>
+                    {echoGuard ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAudioSheetOpen(false);
+                      setCalibrationOpen(true);
+                    }}
+                    className="min-h-11 rounded-xl border border-white/[0.1] bg-white/[0.05] px-3 py-2 font-semibold text-slate-200"
+                  >
+                    Calibrate Mic
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAudioSheetOpen(false);
+                      setSettingsOpen(true);
+                    }}
+                    className="min-h-11 rounded-xl border border-emerald-400/35 bg-emerald-400/15 px-3 py-2 font-semibold text-emerald-200"
+                  >
+                    All Settings
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
   );
 };

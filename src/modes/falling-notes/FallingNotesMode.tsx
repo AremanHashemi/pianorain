@@ -1460,7 +1460,7 @@ export const FallingNotesMode: React.FC = () => {
             <div
               className={
                 isMobile
-                  ? 'fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm'
+                  ? 'safe-top fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm'
                   : 'contents'
               }
             >
@@ -1622,7 +1622,7 @@ export const FallingNotesMode: React.FC = () => {
           {/* Mobile Practice Controls iOS Bottom Sheet */}
           {mobileControlsOpen && (
             <div
-              className="fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm"
+              className="safe-top fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm"
               role="dialog"
               aria-modal="true"
               aria-label="Practice Controls"
