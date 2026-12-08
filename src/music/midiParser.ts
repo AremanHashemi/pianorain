@@ -3,6 +3,26 @@ import { Midi } from '@tonejs/midi';
 export type SongDifficulty = 'beginner' | 'early' | 'intermediate' | 'advanced';
 export type SongGenre = 'classic-rock' | 'cinematic' | 'video-game' | 'pop' | 'classical' | 'traditional' | 'custom';
 
+export type SongSectionKind =
+  | 'intro'
+  | 'verse'
+  | 'pre-chorus'
+  | 'chorus'
+  | 'bridge'
+  | 'interlude'
+  | 'theme'
+  | 'outro';
+
+export interface SongSection {
+  id: string;
+  kind: SongSectionKind;
+  label: string;
+  startBar: number;  // 1-indexed
+  endBar: number;    // 1-indexed inclusive
+  startTime: number; // seconds at 100% tempo
+  endTime: number;   // seconds at 100% tempo
+}
+
 export interface SongNote {
   id: string;
   midi: number;
@@ -23,6 +43,7 @@ export interface SongData {
   timeSignature: [number, number];
   duration: number;
   notes: SongNote[];
+  sections?: SongSection[];
   description?: string;
   isCustom?: boolean;
 }

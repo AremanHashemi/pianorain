@@ -14,10 +14,19 @@ import {
   getTodayDateKey,
   type LessonLaunchPreset,
 } from '../music/curriculum';
-import type { SongData } from '../music/midiParser';
+import type { SongData, SongDifficulty } from '../music/midiParser';
 import { KEYBOARD_RANGES, type FittedKeyRange, type KeyboardRangeId } from '../music/notes';
 import type { ScaleType } from '../music/scales';
+import {
+  getSkillPresetForSection,
+  inferSkillLevelFromProgress,
+  type SkillLevelPreference,
+} from '../music/skillAdapter';
 import { BUILTIN_SONGS } from '../music/songLibrary';
+import {
+  findSongSectionMatches,
+  type MatchedSongSection,
+} from '../music/songSpotlightMatcher';
 import { enterBrowserFullscreen, exitBrowserFullscreen } from '../utils/fullscreen';
 import {
   deleteCloudCustomSong,
@@ -160,6 +169,25 @@ export const MIDI_TO_COMPUTER_KEY: Record<number, string> = Object.fromEntries(
 type NoteEventListener = (ev: UnifiedNoteEvent) => void;
 
 const CLOUD_SYNC_DEBOUNCE_MS = 2500;
+const SKILL_LEVEL_STORAGE_KEY = 'pianorain:skill-level';
+
+function readInitialSkillPreference(): SkillLevelPreference {
+  try {
+    const raw = window.localStorage.getItem(SKILL_LEVEL_STORAGE_KEY);
+    if (
+      raw === 'auto' ||
+      raw === 'beginner' ||
+      raw === 'early' ||
+      raw === 'intermediate' ||
+      raw === 'advanced'
+    ) {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'auto';
+}
 
 export type StudioTheme = 'obsidian' | 'daylight';
 
@@ -283,9 +311,17 @@ interface PianoContextValue {
 
   // Daily Curriculum & Progression
   dailyProgress: DailyProgressState;
+  skillLevelPreference: SkillLevelPreference;
+  setSkillLevelPreference: (pref: SkillLevelPreference) => void;
+  inferredSkillLevel: SongDifficulty;
+  effectiveSkillLevel: SongDifficulty;
   activeLessonSession: ActiveLessonSession | null;
   xpToast: XpToast | null;
-  launchLessonStep: (lessonId: string, stepId: string) => void;
+  launchLessonStep: (
+    lessonId: string,
+    stepId: string,
+    spotlightOverride?: MatchedSongSection
+  ) => void;
   completeLessonStep: (lessonId: string, stepId: string) => void;
   claimDailyBonus: (bonusId: string) => void;
   setUnlockAllLessons: (unlock: boolean) => void;
@@ -308,6 +344,9 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [showComputerKeys, setShowComputerKeys] = useState(false);
   const [keyHints, setKeyHints] = useState<Map<number, KeyboardKeyHint>>(() => new Map());
   const [selectedSongId, setSelectedSongId] = useState<string>(BUILTIN_SONGS[0].id);
+  const [skillLevelPreference, setSkillLevelPreferenceState] = useState<SkillLevelPreference>(() =>
+    readInitialSkillPreference()
+  );
   const [activeLessonSession, setActiveLessonSession] = useState<ActiveLessonSession | null>(null);
   const [xpToast, setXpToast] = useState<XpToast | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -551,10 +590,14 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!micRunning) return;
     const onVisibilityRecoverMic = () => {
       if (document.visibilityState === 'visible' && !micInputEngine.hasHealthyStream()) {
+        pianoSynth.setMicActive(true);
         void micInputEngine
           .start(deviceSettings.micConfig.deviceId)
           .then(() => setMicRunning(true))
-          .catch(() => setMicRunning(false));
+          .catch(() => {
+            pianoSynth.setMicActive(false);
+            setMicRunning(false);
+          });
       }
     };
     document.addEventListener('visibilitychange', onVisibilityRecoverMic);
@@ -816,6 +859,9 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const startMic = useCallback(async (deviceId?: string) => {
     setMicError(null);
+    // Switch pianoSynth's iOS audioSession to 'play-and-record' synchronously BEFORE getUserMedia
+    // so touch/pointer unlock listeners never clobber audioSession back to 'playback' mid-prompt.
+    pianoSynth.setMicActive(true);
     try {
       await micInputEngine.start(deviceId);
       setMicRunning(true);
@@ -823,6 +869,7 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setDeviceSettings((d) => ({ ...d, micConfig: { ...d.micConfig, deviceId } }));
       }
     } catch (err) {
+      pianoSynth.setMicActive(false);
       const message = err instanceof Error ? err.message : 'Unable to access microphone';
       setMicError(message);
       setMicRunning(false);
@@ -1122,23 +1169,74 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }, 3600);
   }, []);
 
-  const launchLessonStep = useCallback((lessonId: string, stepId: string) => {
-    const lesson = DAILY_CURRICULUM.find((l) => l.id === lessonId);
-    const step = lesson?.steps.find((s) => s.id === stepId);
-    if (!lesson || !step) return;
-
-    if (step.preset.songId) {
-      setSelectedSongId(step.preset.songId);
+  const setSkillLevelPreference = useCallback((pref: SkillLevelPreference) => {
+    setSkillLevelPreferenceState(pref);
+    try {
+      window.localStorage.setItem(SKILL_LEVEL_STORAGE_KEY, pref);
+    } catch {
+      // ignore storage errors
     }
-    setActiveLessonSession({
-      lessonId,
-      stepId,
-      preset: step.preset,
-      nonce: Date.now(),
-    });
-    setKeyboardCollapsed(false);
-    setMode(step.preset.mode);
   }, []);
+
+  const inferredSkillLevel = useMemo(
+    () => inferSkillLevelFromProgress(progress.dailyProgress),
+    [progress.dailyProgress]
+  );
+
+  const effectiveSkillLevel: SongDifficulty =
+    skillLevelPreference === 'auto' ? inferredSkillLevel : skillLevelPreference;
+
+  const launchLessonStep = useCallback(
+    (lessonId: string, stepId: string, spotlightOverride?: MatchedSongSection) => {
+      const lesson = DAILY_CURRICULUM.find((l) => l.id === lessonId);
+      const step = lesson?.steps.find((s) => s.id === stepId);
+      if (!lesson || !step) return;
+
+      let resolvedPreset: LessonLaunchPreset = { ...step.preset };
+
+      if (step.preset.mode === 'falling-notes' && step.preset.spotlight) {
+        const match =
+          spotlightOverride ??
+          findSongSectionMatches(allSongs, step.preset.spotlight, effectiveSkillLevel, 1)[0];
+        if (match) {
+          const skillPreset = getSkillPresetForSection(
+            effectiveSkillLevel,
+            step.preset.spotlight.practiceStyle ??
+              (step.preset.practiceStyle === 'flow' ? 'flow' : 'wait')
+          );
+          resolvedPreset = {
+            ...resolvedPreset,
+            songId: match.song.id,
+            handFilter: skillPreset.handFilter,
+            tempoScale: skillPreset.tempoScale,
+            practiceStyle: skillPreset.practiceStyle,
+            sectionStartSec: match.section.startTime,
+            sectionEndSec: match.section.endTime,
+            sectionLabel: match.section.label,
+            sectionKind: match.section.kind,
+            sectionStartBar: match.section.startBar,
+            sectionEndBar: match.section.endBar,
+            skillLevel: effectiveSkillLevel,
+            matchedChordsLabel: match.matchedChords.join(' → '),
+            spotlightConceptLabel: step.preset.spotlight.conceptLabel,
+          };
+        }
+      }
+
+      if (resolvedPreset.songId) {
+        setSelectedSongId(resolvedPreset.songId);
+      }
+      setActiveLessonSession({
+        lessonId,
+        stepId,
+        preset: resolvedPreset,
+        nonce: Date.now(),
+      });
+      setKeyboardCollapsed(false);
+      setMode(resolvedPreset.mode);
+    },
+    [allSongs, effectiveSkillLevel]
+  );
 
   const completeLessonStep = useCallback(
     (lessonId: string, stepId: string) => {
@@ -1475,6 +1573,10 @@ export const PianoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     importProgressBackup,
     forceSyncNow,
     dailyProgress: progress.dailyProgress,
+    skillLevelPreference,
+    setSkillLevelPreference,
+    inferredSkillLevel,
+    effectiveSkillLevel,
     activeLessonSession,
     xpToast,
     launchLessonStep,

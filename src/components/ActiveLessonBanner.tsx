@@ -55,6 +55,15 @@ export const ActiveLessonBanner: React.FC = () => {
               <Compass className="h-3 w-3" />
               DAY {lesson.day}
             </span>
+            {activeLessonSession?.preset.sectionLabel && mode === 'falling-notes' && (
+              <span className="rounded-md bg-fuchsia-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-fuchsia-200">
+                {activeLessonSession.preset.sectionLabel}
+                {activeLessonSession.preset.sectionStartBar !== undefined &&
+                activeLessonSession.preset.sectionEndBar !== undefined
+                  ? ` · Bars ${activeLessonSession.preset.sectionStartBar}–${activeLessonSession.preset.sectionEndBar}`
+                  : ''}
+              </span>
+            )}
             <div className="min-w-0">
               <span className="font-semibold text-white">{step.title}</span>
               <span className="ml-2 hidden text-[11px] text-slate-300 md:inline">
@@ -83,7 +92,7 @@ export const ActiveLessonBanner: React.FC = () => {
                 onClick={() => launchLessonStep(lesson.id, nextStep.id)}
                 className="flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1 text-[11px] font-bold text-slate-950 hover:bg-emerald-400"
               >
-                Next Step
+                {nextStep.preset.spotlight ? 'Next: Play Song Section' : 'Next Step'}
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             )}

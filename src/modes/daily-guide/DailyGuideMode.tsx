@@ -12,8 +12,11 @@ import {
   Gift,
   Lightbulb,
   Lock,
+  Music2,
   Play,
+  RefreshCw,
   RotateCcw,
+  Sliders,
   Sparkles,
   Trophy,
   Unlock,
@@ -36,6 +39,16 @@ import {
   type LearningTrackId,
   UNIT_METADATA,
 } from '../../music/curriculum';
+import {
+  getSkillPresetForSection,
+  SKILL_LEVEL_META,
+  SKILL_LEVEL_ORDER,
+  type SkillLevelPreference,
+} from '../../music/skillAdapter';
+import {
+  findSongSectionMatches,
+  type MatchedSongSection,
+} from '../../music/songSpotlightMatcher';
 import { usePiano } from '../../store/PianoContext';
 
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -91,7 +104,12 @@ function readInitialTrack(): LearningTrackId {
 
 export const DailyGuideMode: React.FC = () => {
   const {
+    allSongs,
     dailyProgress,
+    skillLevelPreference,
+    setSkillLevelPreference,
+    inferredSkillLevel,
+    effectiveSkillLevel,
     srsCards,
     setMode,
     launchLessonStep,
@@ -105,6 +123,7 @@ export const DailyGuideMode: React.FC = () => {
   } = usePiano();
 
   const [mobileLessonSheetOpen, setMobileLessonSheetOpen] = useState(false);
+  const [spotlightPickIdxByStep, setSpotlightPickIdxByStep] = useState<Record<string, number>>({});
 
   const dueSrsItems = useMemo(() => getDueSrsCards(srsCards, Date.now(), 6), [srsCards]);
   const dueSightCount = useMemo(
@@ -174,6 +193,20 @@ export const DailyGuideMode: React.FC = () => {
     () => trackLessons.find((l) => l.id === selectedLessonId) ?? currentActiveLesson,
     [selectedLessonId, trackLessons, currentActiveLesson]
   );
+
+  // Precompute matched popular song sections for every Song Spotlight step in the selected lesson
+  const spotlightMatchesByStep = useMemo(() => {
+    const map = new Map<string, MatchedSongSection[]>();
+    for (const step of selectedLesson.steps) {
+      if (step.preset.spotlight) {
+        map.set(
+          step.id,
+          findSongSectionMatches(allSongs, step.preset.spotlight, effectiveSkillLevel, 5)
+        );
+      }
+    }
+    return map;
+  }, [selectedLesson, allSongs, effectiveSkillLevel]);
 
   const todayKey = getTodayDateKey();
   const recentDates = useMemo(() => getRecentDateKeys(7), []);
@@ -560,6 +593,51 @@ export const DailyGuideMode: React.FC = () => {
               );
             })}
           </div>
+
+          {/* Skill-Level Adaptation Bar for Song Spotlights */}
+          <div
+            data-testid="daily-skill-selector"
+            className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-800/90 pt-3"
+          >
+            <div className="flex items-center gap-2 text-[11px] text-slate-300">
+              <Sliders className="h-3.5 w-3.5 text-fuchsia-300" />
+              <span className="font-semibold text-white">Song Spotlight Skill Level</span>
+              <span className="hidden text-slate-400 sm:inline">
+                — adapts matched Chorus &amp; Intro falling notes to your hands
+              </span>
+            </div>
+            <div className="no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto rounded-xl border border-slate-800 bg-[#0b0e14] p-1">
+              {(
+                [
+                  {
+                    id: 'auto' as SkillLevelPreference,
+                    label: `Auto (${SKILL_LEVEL_META[inferredSkillLevel].shortLabel})`,
+                  },
+                  ...SKILL_LEVEL_ORDER.map((lvl) => ({
+                    id: lvl as SkillLevelPreference,
+                    label: SKILL_LEVEL_META[lvl].shortLabel,
+                  })),
+                ] as Array<{ id: SkillLevelPreference; label: string }>
+              ).map((opt) => {
+                const active = skillLevelPreference === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSkillLevelPreference(opt.id)}
+                    className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      active
+                        ? 'bg-fuchsia-500/20 text-fuchsia-200 ring-1 ring-fuchsia-400/45'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {/* Main 2-Column Progressive Curriculum Roadmap + Selected Lesson Detail */}
@@ -756,6 +834,160 @@ export const DailyGuideMode: React.FC = () => {
                 {selectedLesson.steps.map((step, idx) => {
                   const done = completedStepsSet.has(step.id);
                   const stepXp = Math.round(step.xp * streakMult);
+                  const spotlightMatches = step.preset.spotlight
+                    ? spotlightMatchesByStep.get(step.id) ?? []
+                    : [];
+                  const pickIdx = spotlightMatches.length > 0
+                    ? (spotlightPickIdxByStep[step.id] ?? 0) % spotlightMatches.length
+                    : 0;
+                  const activeMatch = spotlightMatches[pickIdx] ?? null;
+
+                  if (step.preset.spotlight && activeMatch) {
+                    const sectionDurSec = Math.max(
+                      1,
+                      Math.round(activeMatch.section.endTime - activeMatch.section.startTime)
+                    );
+                    const skillPreset = getSkillPresetForSection(
+                      effectiveSkillLevel,
+                      step.preset.spotlight.practiceStyle ??
+                        (step.preset.practiceStyle === 'flow' ? 'flow' : 'wait')
+                    );
+                    const shortSectionCta =
+                      activeMatch.section.kind === 'intro'
+                        ? 'Intro'
+                        : activeMatch.section.kind === 'chorus'
+                          ? 'Chorus'
+                          : activeMatch.section.kind === 'verse'
+                            ? 'Verse'
+                            : activeMatch.section.kind === 'bridge'
+                              ? 'Bridge'
+                              : 'Section';
+
+                    return (
+                      <div
+                        key={step.id}
+                        data-testid={`spotlight-step-${step.id}`}
+                        className={`flex flex-col gap-3 rounded-xl border p-4 transition-all ${
+                          done
+                            ? 'border-emerald-500/45 bg-emerald-500/8'
+                            : 'border-fuchsia-500/35 bg-gradient-to-br from-[#161426] via-[#101524] to-[#0b0e14]'
+                        }`}
+                      >
+                        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                          <div className="flex items-start gap-3">
+                            <button
+                              type="button"
+                              onClick={() => completeLessonStep(selectedLesson.id, step.id)}
+                              title={done ? 'Step Completed' : 'Mark step complete'}
+                              className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors ${
+                                done
+                                  ? 'border-emerald-400 bg-emerald-500 text-slate-950'
+                                  : 'border-fuchsia-400/60 text-fuchsia-300 hover:border-emerald-400 hover:text-emerald-300'
+                              }`}
+                            >
+                              {done ? '✓' : idx + 1}
+                            </button>
+
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1 rounded-md bg-fuchsia-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-fuchsia-200 ring-1 ring-fuchsia-400/30">
+                                  <Music2 className="h-2.5 w-2.5" />
+                                  Song Spotlight
+                                </span>
+                                <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                                  {activeMatch.section.label} · Bars {activeMatch.section.startBar}–{activeMatch.section.endBar}
+                                </span>
+                                {activeMatch.isExactScore && (
+                                  <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-sky-300">
+                                    Exact Score
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="mt-1.5 text-xs font-bold text-white">
+                                {activeMatch.song.title}
+                                <span className="ml-1.5 font-normal text-slate-400">
+                                  — {activeMatch.song.composer}
+                                </span>
+                              </div>
+
+                              <p className="mt-0.5 text-[11px] text-slate-300">
+                                {activeMatch.matchReason}
+                              </p>
+
+                              {activeMatch.matchedChords.length > 0 && (
+                                <div className="mt-2 flex flex-wrap items-center gap-1">
+                                  {activeMatch.matchedChords.map((ch, ci) => (
+                                    <span
+                                      key={`${ch}-${ci}`}
+                                      className="rounded-md border border-indigo-400/30 bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-200"
+                                    >
+                                      {ch}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+
+                              <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
+                                <span
+                                  className={`rounded-md border px-1.5 py-0.5 font-semibold ${SKILL_LEVEL_META[effectiveSkillLevel].accentClasses}`}
+                                >
+                                  {skillPreset.summaryBadge}
+                                </span>
+                                <span>~{sectionDurSec}s excerpt</span>
+                                <span className="font-mono font-semibold text-amber-300">
+                                  +{stepXp} XP
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMobileLessonSheetOpen(false);
+                                launchLessonStep(selectedLesson.id, step.id, activeMatch);
+                              }}
+                              className="flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm shadow-emerald-500/20 hover:bg-emerald-400"
+                            >
+                              <Play className="h-3.5 w-3.5 fill-current" />
+                              {done ? `Replay ${shortSectionCta}` : `Jump to ${shortSectionCta}`}
+                            </button>
+
+                            <div className="flex items-center gap-1.5">
+                              {spotlightMatches.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSpotlightPickIdxByStep((prev) => ({
+                                      ...prev,
+                                      [step.id]: ((prev[step.id] ?? 0) + 1) % spotlightMatches.length,
+                                    }))
+                                  }
+                                  className="flex items-center gap-1 rounded-lg border border-fuchsia-400/30 bg-fuchsia-500/10 px-2.5 py-1.5 text-[10px] font-semibold text-fuchsia-200 hover:bg-fuchsia-500/20"
+                                  title="Switch to another popular song that uses this chord progression"
+                                >
+                                  <RefreshCw className="h-3 w-3" />
+                                  Try Another Song ({pickIdx + 1}/{spotlightMatches.length})
+                                </button>
+                              )}
+                              {!done && (
+                                <button
+                                  type="button"
+                                  onClick={() => completeLessonStep(selectedLesson.id, step.id)}
+                                  className="rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-[10px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
+                                >
+                                  Mark Done
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+
                   return (
                     <div
                       key={step.id}

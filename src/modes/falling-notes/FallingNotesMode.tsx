@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCircle2,
   FolderOpen,
   Gauge,
@@ -16,13 +17,14 @@ import {
   RotateCw,
   Shrink,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   TrendingUp,
   Trophy,
   X,
 } from 'lucide-react';
 import { pianoSynth } from '../../audio/pianoSynth';
-import type { SongDifficulty, SongNote } from '../../music/midiParser';
+import type { SongDifficulty, SongNote, SongSection } from '../../music/midiParser';
 import { computeSongKeyboardRange, midiToNoteName } from '../../music/notes';
 import {
   analyzeSongChords,
@@ -33,12 +35,28 @@ import {
   type TimingEvaluation,
   type TroubleSpot,
 } from '../../music/practiceAnalytics';
+import {
+  adaptSongSectionForSkill,
+  getNextSkillLevel,
+  getSkillPresetForSection,
+  SKILL_LEVEL_META,
+  SKILL_LEVEL_ORDER,
+} from '../../music/skillAdapter';
 import { usePiano, type KeyboardKeyHint } from '../../store/PianoContext';
 import { isIosBrowserNotStandalone } from '../../utils/fullscreen';
 import { WaterfallCanvas } from './WaterfallCanvas';
 
 type PracticeStyle = 'wait' | 'flow' | 'listen';
 type HandFilter = 'both' | 'right' | 'left';
+
+interface ActiveSectionSpotlight {
+  songId: string;
+  section: SongSection;
+  skillLevel: SongDifficulty;
+  preferredStyle: 'wait' | 'flow';
+  conceptLabel?: string;
+  matchedChordsLabel?: string;
+}
 
 const DIFFICULTY_BADGE: Record<SongDifficulty, { label: string; classes: string }> = {
   beginner: { label: 'Level 1 · Beginner', classes: 'bg-emerald-500/15 text-emerald-300' },
@@ -75,6 +93,8 @@ export const FallingNotesMode: React.FC = () => {
     setCalibrationOpen,
     activeLessonSession,
     completeLessonStep,
+    effectiveSkillLevel,
+    setMode,
     zenMode,
     setZenMode,
     fitToSong,
@@ -86,10 +106,36 @@ export const FallingNotesMode: React.FC = () => {
     setRotatedStage,
   } = usePiano();
 
-  const song = useMemo(
+  const rawSong = useMemo(
     () => allSongs.find((s) => s.id === selectedSongId) ?? allSongs[0],
     [allSongs, selectedSongId]
   );
+
+  const [activeSpotlight, setActiveSpotlight] = useState<ActiveSectionSpotlight | null>(null);
+
+  const spotlightForRawSong =
+    activeSpotlight && activeSpotlight.songId === rawSong.id ? activeSpotlight : null;
+
+  const adaptedExcerpt = useMemo(
+    () =>
+      spotlightForRawSong
+        ? adaptSongSectionForSkill(
+            rawSong,
+            spotlightForRawSong.section,
+            spotlightForRawSong.skillLevel,
+            spotlightForRawSong.preferredStyle
+          )
+        : null,
+    [rawSong, spotlightForRawSong]
+  );
+
+  const song = adaptedExcerpt ? adaptedExcerpt.excerptSong : rawSong;
+  const defaultStartTime = spotlightForRawSong
+    ? Math.max(-1.2, Number((spotlightForRawSong.section.startTime - 1.2).toFixed(3)))
+    : -1.2;
+  const effectiveEndTime = spotlightForRawSong
+    ? spotlightForRawSong.section.endTime
+    : song.duration;
 
   const [libraryOpen, setLibraryOpen] = useState(() => !isMobile);
   const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
@@ -120,6 +166,13 @@ export const FallingNotesMode: React.FC = () => {
   const [iosZenTipDismissed, setIosZenTipDismissed] = useState(() => {
     try {
       return window.sessionStorage.getItem('pianorain_ios_zen_tip_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [micTipDismissed, setMicTipDismissed] = useState(() => {
+    try {
+      return window.sessionStorage.getItem('pianorain_mic_tip_dismissed') === '1';
     } catch {
       return false;
     }
@@ -392,7 +445,35 @@ export const FallingNotesMode: React.FC = () => {
     if (p.handFilter) setHandFilter(p.handFilter);
     if (p.tempoScale) setTempoScale(p.tempoScale);
     if (p.practiceStyle) setPracticeStyle(p.practiceStyle);
-  }, [activeLessonSession, setSelectedSongId]);
+
+    if (
+      p.songId &&
+      p.sectionStartSec !== undefined &&
+      p.sectionEndSec !== undefined &&
+      p.sectionEndSec > p.sectionStartSec
+    ) {
+      setActiveSpotlight({
+        songId: p.songId,
+        section: {
+          id: `${p.songId}-spotlight-${activeLessonSession.nonce}`,
+          kind: p.sectionKind ?? 'chorus',
+          label: p.sectionLabel ?? 'Section Spotlight',
+          startBar: p.sectionStartBar ?? 1,
+          endBar: p.sectionEndBar ?? 8,
+          startTime: p.sectionStartSec,
+          endTime: p.sectionEndSec,
+        },
+        skillLevel: p.skillLevel ?? effectiveSkillLevel,
+        preferredStyle:
+          p.spotlight?.practiceStyle ?? (p.practiceStyle === 'flow' ? 'flow' : 'wait'),
+        conceptLabel: p.spotlightConceptLabel,
+        matchedChordsLabel: p.matchedChordsLabel,
+      });
+      setLibraryOpen(false);
+    } else {
+      setActiveSpotlight(null);
+    }
+  }, [activeLessonSession, setSelectedSongId, effectiveSkillLevel]);
 
   // Clear Wait Mode lock & hints whenever switching out of Wait Mode (including via lesson presets)
   useEffect(() => {
@@ -402,12 +483,15 @@ export const FallingNotesMode: React.FC = () => {
     }
   }, [practiceStyle, clearWaitingState, syncHintsForCurrentTime]);
 
-  // Reset when song or hand filter changes
+  // Reset when song, hand filter, or active section spotlight changes
+  const spotlightSkillKey = spotlightForRawSong
+    ? `${spotlightForRawSong.section.id}:${spotlightForRawSong.skillLevel}`
+    : 'full';
   useEffect(() => {
     setLoopA(null);
     setLoopB(null);
-    resetSongState(-1.2, false);
-  }, [song.id, handFilter, resetSongState]);
+    resetSongState(defaultStartTime, false);
+  }, [song.id, handFilter, defaultStartTime, spotlightSkillKey, resetSongState]);
 
   // Clear keyboard hints on unmount
   useEffect(() => {
@@ -658,22 +742,35 @@ export const FallingNotesMode: React.FC = () => {
 
           currentTimeRef.current = curTime;
 
-          // Check Song End
-          if (curTime > song.duration + 0.8) {
+          // Check Song / Section End
+          const endThreshold = spotlightForRawSong
+            ? spotlightForRawSong.section.endTime + 0.55
+            : song.duration + 0.8;
+          if (curTime > endThreshold) {
             isPlayingRef.current = false;
             setIsPlaying(false);
             if (style !== 'listen' && practicedNotes.length > 0) {
               const hits = hitNoteIdsRef.current.size;
               const acc = Math.round((hits / practicedNotes.length) * 100);
+              const sectionDuration = spotlightForRawSong
+                ? Math.max(
+                    4,
+                    spotlightForRawSong.section.endTime - spotlightForRawSong.section.startTime
+                  )
+                : song.duration;
               const elapsedSec = runStartMsRef.current
                 ? Math.max(5, Math.round((Date.now() - runStartMsRef.current) / 1000))
-                : Math.max(5, Math.round(song.duration / tempoScaleRef.current));
+                : Math.max(5, Math.round(sectionDuration / tempoScaleRef.current));
               runStartMsRef.current = null;
-              recordSongScore(song.id, acc, hits * 100);
+              if (!spotlightForRawSong) {
+                recordSongScore(song.id, acc, hits * 100);
+              }
               recordPracticeSession({
                 mode: 'falling-notes',
                 itemId: song.id,
-                label: song.title,
+                label: spotlightForRawSong
+                  ? `${song.title} (${spotlightForRawSong.section.label})`
+                  : song.title,
                 durationSec: elapsedSec,
                 accuracy: acc,
               });
@@ -724,6 +821,7 @@ export const FallingNotesMode: React.FC = () => {
     return () => cancelAnimationFrame(rafId);
   }, [
     song,
+    spotlightForRawSong,
     practicedNotes.length,
     recordSongScore,
     recordPracticeSession,
@@ -771,7 +869,7 @@ export const FallingNotesMode: React.FC = () => {
     pianoSynth.unlock();
     if (completedSummary) {
       setLibraryOpen(false);
-      resetSongState(-1.2, true);
+      resetSongState(defaultStartTime, true);
       return;
     }
     const next = !isPlaying;
@@ -780,6 +878,36 @@ export const FallingNotesMode: React.FC = () => {
     setIsPlaying(next);
     if (!next) pianoSynth.stopAll();
   };
+
+  const handleSpotlightSkillChange = useCallback((nextSkill: SongDifficulty) => {
+    setActiveSpotlight((prev) => {
+      if (!prev) return prev;
+      const preset = getSkillPresetForSection(nextSkill, prev.preferredStyle);
+      setTempoScale(preset.tempoScale);
+      setPracticeStyle(preset.practiceStyle);
+      return { ...prev, skillLevel: nextSkill };
+    });
+  }, []);
+
+  const handleToggleSpotlightLoop = useCallback(() => {
+    if (!spotlightForRawSong) return;
+    if (loopRange) {
+      setLoopA(null);
+      setLoopB(null);
+      setTempoLadder(false);
+    } else {
+      setLoopA(spotlightForRawSong.section.startTime);
+      setLoopB(spotlightForRawSong.section.endTime);
+    }
+  }, [spotlightForRawSong, loopRange]);
+
+  const handleExitSpotlightToFullSong = useCallback(() => {
+    setActiveSpotlight(null);
+    setLoopA(null);
+    setLoopB(null);
+    setTempoLadder(false);
+    setCompletedSummary(null);
+  }, []);
 
   const handleSeek = (newTime: number) => {
     currentTimeRef.current = newTime;
@@ -796,6 +924,14 @@ export const FallingNotesMode: React.FC = () => {
       }
     }
     syncHintsForCurrentTime();
+  };
+
+  const handleSeekBy = (deltaSec: number) => {
+    pianoSynth.stopAll();
+    setCompletedSummary(null);
+    const maxTime = Math.max(defaultStartTime, effectiveEndTime);
+    const nextTime = Math.max(defaultStartTime, Math.min(maxTime, currentTimeRef.current + deltaSec));
+    handleSeek(nextTime);
   };
 
   const filteredSongs = useMemo(() => {
@@ -940,9 +1076,9 @@ export const FallingNotesMode: React.FC = () => {
               </button>
 
               <button
-                onClick={() => resetSongState(-1.2, false)}
+                onClick={() => resetSongState(defaultStartTime, false)}
                 className="rounded-full border border-white/[0.1] bg-white/[0.04] p-1.5 text-slate-300 transition-colors hover:bg-white/[0.09] hover:text-white"
-                title="Restart Song"
+                title={spotlightForRawSong ? 'Restart Section' : 'Restart Song'}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
@@ -957,6 +1093,33 @@ export const FallingNotesMode: React.FC = () => {
 
             {/* Practice Style + Hand + Speed + Loop + Fit Keys + Rotate + Zen */}
             <div className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2 md:flex-wrap">
+              {/* Quick -5s / +5s Seek Controls on mobile (when not in Zen mode) */}
+              {(isMobile || rotatedStage) && !zenMode && (
+                <div
+                  data-testid="mobile-seek-controls"
+                  className="flex shrink-0 items-center rounded-full border border-white/[0.08] bg-[#080a0f] p-0.5 text-[11px]"
+                >
+                  <button
+                    type="button"
+                    aria-label="Rewind 5 seconds"
+                    title="Rewind 5 seconds"
+                    onClick={() => handleSeekBy(-5)}
+                    className="rounded-full px-2 py-1 font-mono font-semibold text-slate-300 transition-colors hover:bg-white/[0.08] hover:text-white active:bg-emerald-400/20 active:text-emerald-200"
+                  >
+                    -5s
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Forward 5 seconds"
+                    title="Forward 5 seconds"
+                    onClick={() => handleSeekBy(5)}
+                    className="rounded-full px-2 py-1 font-mono font-semibold text-slate-300 transition-colors hover:bg-white/[0.08] hover:text-white active:bg-emerald-400/20 active:text-emerald-200"
+                  >
+                    +5s
+                  </button>
+                </div>
+              )}
+
               {/* Style Switcher */}
               <div className="flex shrink-0 items-center rounded-full border border-white/[0.08] bg-[#080a0f] p-0.5 text-[11px]">
                 {(
@@ -1152,6 +1315,83 @@ export const FallingNotesMode: React.FC = () => {
           </div>
         )}
 
+        {/* Section Spotlight Bar (shows matched Chorus/Intro, chords, live Skill switcher, Loop & Full Song) */}
+        {spotlightForRawSong && !effectiveZen && (
+          <div
+            data-testid="section-spotlight-bar"
+            className="no-scrollbar flex flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-fuchsia-400/20 bg-gradient-to-r from-fuchsia-950/45 via-[#101423] to-indigo-950/35 px-3 py-1.5 text-[11px] sm:flex-wrap sm:px-4"
+          >
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-500/20 px-2 py-0.5 text-[10px] font-bold text-fuchsia-200 ring-1 ring-fuchsia-400/35">
+                <Sparkles className="h-3 w-3" />
+                {spotlightForRawSong.section.label}
+              </span>
+              <span className="font-mono text-[10px] text-slate-300">
+                Bars {spotlightForRawSong.section.startBar}–{spotlightForRawSong.section.endBar}
+              </span>
+              {spotlightForRawSong.matchedChordsLabel && (
+                <span className="hidden rounded-md border border-indigo-400/30 bg-indigo-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-indigo-200 md:inline">
+                  {spotlightForRawSong.matchedChordsLabel}
+                </span>
+              )}
+              {adaptedExcerpt?.wasSimplified && (
+                <span className="hidden text-[10px] text-emerald-300/90 lg:inline">
+                  Simplified ({adaptedExcerpt.adaptedNoteCount}/{adaptedExcerpt.originalNoteCount} notes)
+                </span>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <div
+                aria-label="Spotlight Skill Level"
+                className="flex items-center rounded-full border border-white/[0.1] bg-[#080a0f] p-0.5 text-[10px]"
+              >
+                {SKILL_LEVEL_ORDER.map((lvl) => {
+                  const active = spotlightForRawSong.skillLevel === lvl;
+                  return (
+                    <button
+                      key={lvl}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleSpotlightSkillChange(lvl)}
+                      className={`rounded-full px-2 py-0.5 font-semibold transition-colors ${
+                        active
+                          ? 'bg-fuchsia-500/25 text-fuchsia-200 ring-1 ring-fuchsia-400/45'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {SKILL_LEVEL_META[lvl].shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleToggleSpotlightLoop}
+                className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                  loopRange
+                    ? 'border-amber-400/50 bg-amber-400/20 text-amber-200'
+                    : 'border-white/[0.1] bg-white/[0.04] text-slate-300 hover:text-white'
+                }`}
+                title="Loop this song section"
+              >
+                <Repeat className="h-3 w-3" />
+                <span>{loopRange ? 'Looping' : 'Loop'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExitSpotlightToFullSong}
+                className="rounded-full border border-white/[0.12] bg-white/[0.05] px-2.5 py-0.5 text-[10px] font-semibold text-slate-200 transition-colors hover:bg-white/[0.1] hover:text-white"
+                title="Exit excerpt and play the entire song"
+              >
+                Full Song
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Timeline Scrubber (hidden in Zen / Mobile Portrait / Compact Landscape / Rotated Stage) */}
         {!effectiveZen && !isMobilePortrait && (
           <div className="flex items-center gap-3 border-b border-white/[0.06] bg-[#090c13] px-4 py-1.5 text-[11px]">
@@ -1159,28 +1399,28 @@ export const FallingNotesMode: React.FC = () => {
             <div className="relative flex flex-1 items-center">
               <input
                 type="range"
-                min={-1.2}
-                max={Math.max(1, song.duration + 0.5)}
+                min={defaultStartTime}
+                max={Math.max(defaultStartTime + 1, effectiveEndTime + 0.5)}
                 step={0.05}
                 value={displayTime}
                 onChange={(e) => handleSeek(parseFloat(e.target.value))}
                 className="w-full"
               />
-              {loopRange && song.duration > 0 && (
+              {loopRange && effectiveEndTime > defaultStartTime && (
                 <div
                   className="pointer-events-none absolute top-1/2 h-2 -translate-y-1/2 rounded-full bg-amber-400/45 ring-1 ring-amber-300/70"
                   style={{
-                    left: `${Math.max(0, Math.min(100, ((loopRange[0] + 1.2) / (song.duration + 1.7)) * 100))}%`,
-                    width: `${Math.max(1, Math.min(100, ((loopRange[1] - loopRange[0]) / (song.duration + 1.7)) * 100))}%`,
+                    left: `${Math.max(0, Math.min(100, ((loopRange[0] - defaultStartTime) / (effectiveEndTime + 0.5 - defaultStartTime)) * 100))}%`,
+                    width: `${Math.max(1, Math.min(100, ((loopRange[1] - loopRange[0]) / (effectiveEndTime + 0.5 - defaultStartTime)) * 100))}%`,
                   }}
                 />
               )}
-              {frictionPoints.length > 0 && song.duration > 0 && (
+              {frictionPoints.length > 0 && effectiveEndTime > defaultStartTime && (
                 <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2">
                   {frictionPoints.map((pt, i) => {
                     const pct = Math.max(
                       0,
-                      Math.min(100, ((pt + 1.2) / (song.duration + 1.7)) * 100)
+                      Math.min(100, ((pt - defaultStartTime) / (effectiveEndTime + 0.5 - defaultStartTime)) * 100)
                     );
                     return (
                       <span
@@ -1194,7 +1434,7 @@ export const FallingNotesMode: React.FC = () => {
               )}
             </div>
             <span className="w-9 text-right font-mono text-slate-400">
-              {formatTime(song.duration)}
+              {formatTime(effectiveEndTime)}
             </span>
           </div>
         )}
@@ -1313,6 +1553,7 @@ export const FallingNotesMode: React.FC = () => {
                       <div
                         key={s.id}
                         onClick={() => {
+                          setActiveSpotlight(null);
                           setSelectedSongId(s.id);
                           if (isMobile) setLibraryOpen(false);
                         }}
@@ -1491,13 +1732,13 @@ export const FallingNotesMode: React.FC = () => {
                   <div className="rounded-2xl border border-white/[0.08] bg-[#0b0e14] p-3">
                     <div className="mb-1.5 flex items-center justify-between font-mono text-[11px] text-slate-400">
                       <span>{formatTime(displayTime)}</span>
-                      <span>Position</span>
-                      <span>{formatTime(song.duration)}</span>
+                      <span>{spotlightForRawSong ? spotlightForRawSong.section.label : 'Position'}</span>
+                      <span>{formatTime(effectiveEndTime)}</span>
                     </div>
                     <input
                       type="range"
-                      min={-1.2}
-                      max={Math.max(1, song.duration + 0.5)}
+                      min={defaultStartTime}
+                      max={Math.max(defaultStartTime + 1, effectiveEndTime + 0.5)}
                       step={0.05}
                       value={displayTime}
                       onChange={(e) => handleSeek(parseFloat(e.target.value))}
@@ -1542,12 +1783,12 @@ export const FallingNotesMode: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        resetSongState(-1.2, false);
+                        resetSongState(defaultStartTime, false);
                         setMobileControlsOpen(false);
                       }}
                       className="min-h-11 rounded-xl border border-white/[0.1] bg-[#0b0e14] font-semibold text-slate-200"
                     >
-                      Restart Song
+                      {spotlightForRawSong ? 'Restart Section' : 'Restart Song'}
                     </button>
                   </div>
 
@@ -1626,13 +1867,36 @@ export const FallingNotesMode: React.FC = () => {
               <span className="flex items-center gap-1.5 rounded-full border border-slate-800 bg-[#0b0e14]/85 px-2.5 py-1 text-[11px] text-slate-300 backdrop-blur">
                 <span className="h-2 w-2 rounded-full bg-emerald-400" /> Right Hand
               </span>
-              {!micRunning && (
-                <button
-                  onClick={() => setCalibrationOpen(true)}
-                  className="pointer-events-auto rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-[11px] font-medium text-amber-200 backdrop-blur hover:bg-amber-500/25"
-                >
-                  Tip: Enable Mic to play with your digital piano
-                </button>
+              {!micRunning && !micTipDismissed && (
+                <div className="pointer-events-auto flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 backdrop-blur">
+                  <button
+                    type="button"
+                    onClick={() => setCalibrationOpen(true)}
+                    className={`py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/15 ${
+                      isMobile ? 'rounded-l-full pl-3 pr-1.5' : 'rounded-full px-3'
+                    }`}
+                  >
+                    Tip: Enable Mic to play with your digital piano
+                  </button>
+                  {isMobile && (
+                    <button
+                      type="button"
+                      aria-label="Dismiss mic tip"
+                      title="Dismiss mic tip"
+                      onClick={() => {
+                        setMicTipDismissed(true);
+                        try {
+                          window.sessionStorage.setItem('pianorain_mic_tip_dismissed', '1');
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className="mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-amber-200/80 hover:bg-amber-500/25 hover:text-amber-100"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -1681,13 +1945,22 @@ export const FallingNotesMode: React.FC = () => {
             </div>
           )}
 
-          {/* Song Complete Modal Overlay */}
+          {/* Song / Section Complete Modal Overlay */}
           {completedSummary && (
             <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
               <div className="w-full max-w-sm rounded-2xl border border-emerald-500/40 bg-[#131926] p-6 text-center shadow-2xl">
                 <CheckCircle2 className="mx-auto mb-2 h-10 w-10 text-emerald-400" />
-                <h3 className="text-lg font-bold text-white">Song Complete!</h3>
-                <p className="text-xs text-slate-400">{song.title}</p>
+                <h3 className="text-lg font-bold text-white">
+                  {spotlightForRawSong
+                    ? `${spotlightForRawSong.section.label} Complete!`
+                    : 'Song Complete!'}
+                </h3>
+                <p className="text-xs text-slate-400">
+                  {song.title}
+                  {spotlightForRawSong
+                    ? ` · ${SKILL_LEVEL_META[spotlightForRawSong.skillLevel].label}`
+                    : ''}
+                </p>
                 <div className="my-4 grid grid-cols-2 gap-3">
                   <div className="rounded-xl bg-[#0b0e14] p-3">
                     <div className="font-mono text-2xl font-bold text-emerald-400">
@@ -1734,12 +2007,52 @@ export const FallingNotesMode: React.FC = () => {
                   </div>
                 )}
 
-                <button
-                  onClick={() => resetSongState(-1.2, true)}
-                  className="w-full rounded-xl bg-emerald-500 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
-                >
-                  Practice Again
-                </button>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => resetSongState(defaultStartTime, true)}
+                    className="w-full rounded-xl bg-emerald-500 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+                  >
+                    {spotlightForRawSong
+                      ? `Practice ${spotlightForRawSong.section.label} Again`
+                      : 'Practice Again'}
+                  </button>
+
+                  {spotlightForRawSong && (() => {
+                    const nextTier = getNextSkillLevel(spotlightForRawSong.skillLevel);
+                    return (
+                      <div className="grid grid-cols-2 gap-2">
+                        {nextTier ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleSpotlightSkillChange(nextTier);
+                              setCompletedSummary(null);
+                            }}
+                            className="rounded-xl border border-fuchsia-400/40 bg-fuchsia-500/15 py-2 text-xs font-semibold text-fuchsia-200 hover:bg-fuchsia-500/25"
+                          >
+                            Try {SKILL_LEVEL_META[nextTier].shortLabel} Level
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setMode('daily-guide')}
+                            className="flex items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-800/80 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                          >
+                            <ArrowLeft className="h-3.5 w-3.5" /> Daily Guide
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleExitSpotlightToFullSong}
+                          className="rounded-xl border border-slate-700 bg-slate-800/80 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                        >
+                          Play Full Song
+                        </button>
+                      </div>
+                    );
+                  })()}
+                </div>
               </div>
             </div>
           )}

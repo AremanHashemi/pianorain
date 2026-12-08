@@ -1,6 +1,8 @@
 import type { ChordQuality } from './chords';
+import type { SongDifficulty, SongSectionKind } from './midiParser';
 import type { KeySignatureId } from './notes';
 import type { ScaleType } from './scales';
+import type { SongSpotlightSpec } from './songSpotlightMatcher';
 
 export type LessonStepTargetMode =
   | 'falling-notes'
@@ -15,6 +17,17 @@ export interface LessonLaunchPreset {
   handFilter?: 'both' | 'right' | 'left';
   tempoScale?: number;
   practiceStyle?: 'wait' | 'flow' | 'listen';
+  // Song Spotlight (chord/progression-matched section at learner's skill level)
+  spotlight?: SongSpotlightSpec;
+  sectionStartSec?: number;
+  sectionEndSec?: number;
+  sectionLabel?: string;
+  sectionKind?: SongSectionKind;
+  sectionStartBar?: number;
+  sectionEndBar?: number;
+  skillLevel?: SongDifficulty;
+  matchedChordsLabel?: string;
+  spotlightConceptLabel?: string;
   // Scales & Chords presets
   scalesChordsTab?: 'scales' | 'chords';
   rootPc?: number;
@@ -308,9 +321,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-4-s2',
-        title: 'Song: Jingle Bells (Both Hands)',
-        instruction: 'Pair a lively right-hand melody with solid left-hand dyads.',
-        durationMin: 6,
+        title: 'Song Spotlight: Play I – IV – V in a Real Song',
+        instruction: 'Jump straight to a matched Chorus or Intro using I – IV – V at your skill level.',
+        durationMin: 4,
         xp: 65,
         preset: {
           mode: 'falling-notes',
@@ -318,6 +331,14 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.8,
           practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: 'I – IV – V in C Major (C – F – G)',
+            progressionId: 'classic-cadence',
+            rootPc: 0,
+            preferredSectionKinds: ['chorus', 'intro', 'verse'],
+            preferredSongId: 'jingle-bells',
+            practiceStyle: 'wait',
+          },
         },
       },
     ],
@@ -352,9 +373,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-5-s2',
-        title: 'Song: drivers license (Piano Accompaniment)',
-        instruction: 'Play the pulsing ballad chords and chorus lift in Wait Mode at 85% tempo.',
-        durationMin: 7,
+        title: 'Song Spotlight: Heartbreak Ballad Section',
+        instruction: 'Jump directly into the matched Chorus or Verse using Bb – Gm – Eb – Bb at your skill level.',
+        durationMin: 4,
         xp: 80,
         preset: {
           mode: 'falling-notes',
@@ -362,6 +383,14 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.85,
           practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: 'I – vi – IV – I in Bb (Bb – Gm – Eb – Bb)',
+            progressionId: 'rodrigo-drivers',
+            rootPc: 10,
+            preferredSectionKinds: ['chorus', 'verse', 'intro'],
+            preferredSongId: 'rodrigo-drivers-license',
+            practiceStyle: 'wait',
+          },
         },
       },
     ],
@@ -477,9 +506,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-8-s2',
-        title: 'Song: deja vu (Pop Piano Groove)',
-        instruction: 'Play both hands in Wait Mode at 85% speed, then try Flow Mode!',
-        durationMin: 7,
+        title: 'Song Spotlight: A Major Pop Hook',
+        instruction: 'Jump straight into a bright A Major Chorus or Intro adapted to your skill level.',
+        durationMin: 4,
         xp: 75,
         preset: {
           mode: 'falling-notes',
@@ -487,6 +516,19 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.85,
           practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: 'A Major Pop Harmony (A – E – D – F#m)',
+            rootPc: 9,
+            targetChords: [
+              { rootPc: 9, quality: 'maj' },
+              { rootPc: 4, quality: 'maj' },
+              { rootPc: 2, quality: 'maj' },
+              { rootPc: 6, quality: 'min' },
+            ],
+            preferredSectionKinds: ['chorus', 'intro', 'verse'],
+            preferredSongId: 'rodrigo-deja-vu',
+            practiceStyle: 'wait',
+          },
         },
       },
     ],
@@ -521,9 +563,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-9-s2',
-        title: 'Song: Canon in D (Easy C Major)',
-        instruction: 'Practice both hands smoothly from start to finish.',
-        durationMin: 7,
+        title: 'Song Spotlight: I – V – vi – IV Pop Chorus',
+        instruction: 'Hear and play the 4-chord pop progression inside a real song section at your skill level.',
+        durationMin: 4,
         xp: 75,
         preset: {
           mode: 'falling-notes',
@@ -531,6 +573,14 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.9,
           practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: 'Classic Pop (I – V – vi – IV)',
+            progressionId: 'pop-4',
+            rootPc: 0,
+            preferredSectionKinds: ['chorus', 'intro', 'verse'],
+            preferredSongId: 'canon-in-c',
+            practiceStyle: 'wait',
+          },
         },
       },
     ],
@@ -565,9 +615,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-10-s2',
-        title: 'Song: vampire (Chromatic Piano Accompaniment)',
-        instruction: 'Build from tender intro chords into the driving eighth-note chorus.',
-        durationMin: 8,
+        title: 'Song Spotlight: Chromatic Ballad Hook',
+        instruction: 'Jump directly to the F – A7 – Bb – Bbm Intro or Chorus adapted to your skill level.',
+        durationMin: 5,
         xp: 90,
         preset: {
           mode: 'falling-notes',
@@ -575,6 +625,14 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.85,
           practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: 'Chromatic Ballad (F – A7 – Bb – Bbm)',
+            progressionId: 'rodrigo-vampire',
+            rootPc: 5,
+            preferredSectionKinds: ['intro', 'chorus', 'verse'],
+            preferredSongId: 'rodrigo-vampire',
+            practiceStyle: 'wait',
+          },
         },
       },
     ],
@@ -655,9 +713,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-12-s2',
-        title: 'Song: traitor (6/8 Ballad Accompaniment)',
-        instruction: 'Flow through Eb – Gm – Cm – Ab and the G7 turnaround.',
-        durationMin: 8,
+        title: 'Song Spotlight: 6/8 Eb Major Chorus',
+        instruction: 'Jump right into the rolling Eb – Gm/G7 – Cm – Ab chorus section at your skill level.',
+        durationMin: 5,
         xp: 90,
         preset: {
           mode: 'falling-notes',
@@ -665,6 +723,19 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.85,
           practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: '6/8 Ballad in Eb (Eb – Gm/G7 – Cm – Ab)',
+            rootPc: 3,
+            targetChords: [
+              { rootPc: 3, quality: 'maj' },
+              { rootPc: 7, quality: '7' },
+              { rootPc: 0, quality: 'min' },
+              { rootPc: 8, quality: 'maj' },
+            ],
+            preferredSectionKinds: ['chorus', 'verse', 'intro'],
+            preferredSongId: 'rodrigo-traitor',
+            practiceStyle: 'wait',
+          },
         },
       },
     ],
@@ -763,9 +834,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
     steps: [
       {
         id: 'day-15-s1',
-        title: 'Learn the Pattern: Imagine (Wait Mode)',
-        instruction: 'Lock in the rocking C – Cmaj7 – F accompaniment and signature A–Bb–B turn.',
-        durationMin: 6,
+        title: 'Song Spotlight: Iconic Rocking Intro (Wait Mode)',
+        instruction: 'Lock in the C – Cmaj7 – F intro hook at your skill level before stepping up to Flow Mode.',
+        durationMin: 4,
         xp: 65,
         preset: {
           mode: 'falling-notes',
@@ -773,13 +844,25 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.85,
           practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: 'Rocking Triad Pulse (C – Cmaj7 – F)',
+            rootPc: 0,
+            targetChords: [
+              { rootPc: 0, quality: 'maj' },
+              { rootPc: 0, quality: 'maj7' },
+              { rootPc: 5, quality: 'maj' },
+            ],
+            preferredSectionKinds: ['intro', 'verse'],
+            preferredSongId: 'classic-imagine',
+            practiceStyle: 'wait',
+          },
         },
       },
       {
         id: 'day-15-s2',
-        title: 'Steady Tempo Challenge: Imagine (Flow Mode)',
-        instruction: 'Switch to Flow Mode at 75% tempo and keep an unbroken pulse from bar 1 to the end.',
-        durationMin: 6,
+        title: 'Song Spotlight: Chorus Flow Challenge',
+        instruction: 'Jump directly into the Chorus and keep an unbroken pulse through the progression.',
+        durationMin: 4,
         xp: 80,
         preset: {
           mode: 'falling-notes',
@@ -787,6 +870,19 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.75,
           practiceStyle: 'flow',
+          spotlight: {
+            conceptLabel: 'Ballad Chorus Flow (F – G – C – E)',
+            rootPc: 0,
+            targetChords: [
+              { rootPc: 5, quality: 'maj' },
+              { rootPc: 7, quality: 'maj' },
+              { rootPc: 0, quality: 'maj' },
+              { rootPc: 4, quality: 'maj' },
+            ],
+            preferredSectionKinds: ['chorus', 'intro'],
+            preferredSongId: 'classic-imagine',
+            practiceStyle: 'flow',
+          },
         },
       },
     ],
@@ -821,9 +917,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-16-s2',
-        title: 'Song: Let It Be (Flow Mode Groove)',
-        instruction: 'Play both hands in Flow Mode at 85% speed with warm, even gospel chords.',
-        durationMin: 8,
+        title: 'Song Spotlight: Gospel Pop Chorus (Flow)',
+        instruction: 'Jump straight into the matched C – G – Am – F Intro or Chorus at your skill level.',
+        durationMin: 4,
         xp: 85,
         preset: {
           mode: 'falling-notes',
@@ -831,6 +927,14 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.85,
           practiceStyle: 'flow',
+          spotlight: {
+            conceptLabel: 'Gospel Pop (I – V – vi – IV in C)',
+            progressionId: 'pop-4',
+            rootPc: 0,
+            preferredSectionKinds: ['intro', 'chorus', 'verse'],
+            preferredSongId: 'classic-let-it-be',
+            practiceStyle: 'flow',
+          },
         },
       },
     ],
@@ -866,9 +970,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-17-s2',
-        title: 'Song: Clocks (3-3-2 Piano Arpeggio)',
-        instruction: 'Lock in the descending right-hand triplets-of-eighths over Eb – Bbm – Fm.',
-        durationMin: 8,
+        title: 'Song Spotlight: 3-3-2 Mixolydian Intro',
+        instruction: 'Jump right into the Eb – Bbm – Fm intro riff adapted to your skill level.',
+        durationMin: 5,
         xp: 90,
         preset: {
           mode: 'falling-notes',
@@ -876,6 +980,18 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.8,
           practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: 'Eb Mixolydian Groove (Eb – Bbm – Fm)',
+            rootPc: 3,
+            targetChords: [
+              { rootPc: 3, quality: 'maj' },
+              { rootPc: 10, quality: 'min' },
+              { rootPc: 5, quality: 'min' },
+            ],
+            preferredSectionKinds: ['intro', 'chorus'],
+            preferredSongId: 'pop-clocks',
+            practiceStyle: 'wait',
+          },
         },
       },
     ],
@@ -911,9 +1027,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-18-s2',
-        title: 'Song: Piano Man (Waltz Accompaniment)',
-        instruction: 'Trace the famous C – G/B – F/A – C/G descending bassline in 3/4 time.',
-        durationMin: 8,
+        title: 'Song Spotlight: 3/4 Waltz Chorus',
+        instruction: 'Jump directly into the iconic C – G/B – F/A – C/G waltz passage at your skill level.',
+        durationMin: 5,
         xp: 90,
         preset: {
           mode: 'falling-notes',
@@ -921,6 +1037,19 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.85,
           practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: '3/4 Waltz Walking Bass (C – G/B – F/A – G)',
+            rootPc: 0,
+            targetChords: [
+              { rootPc: 0, quality: 'maj' },
+              { rootPc: 7, quality: 'maj' },
+              { rootPc: 5, quality: 'maj' },
+              { rootPc: 2, quality: 'min' },
+            ],
+            preferredSectionKinds: ['chorus', 'intro', 'verse'],
+            preferredSongId: 'classic-piano-man',
+            practiceStyle: 'wait',
+          },
         },
       },
     ],
@@ -956,9 +1085,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-19-s2',
-        title: "Song: Don't Stop Believin' (Flow Mode)",
-        instruction: 'Perform the iconic rock piano groove in Flow Mode at 80% tempo.',
-        durationMin: 9,
+        title: 'Song Spotlight: E Major Rock Anthem Intro',
+        instruction: 'Jump right into the E – B – C#m – A rock piano hook adapted to your skill level.',
+        durationMin: 5,
         xp: 95,
         preset: {
           mode: 'falling-notes',
@@ -966,6 +1095,14 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.8,
           practiceStyle: 'flow',
+          spotlight: {
+            conceptLabel: 'E Major Anthem (E – B – C#m – A)',
+            progressionId: 'pop-4',
+            rootPc: 4,
+            preferredSectionKinds: ['intro', 'chorus', 'verse'],
+            preferredSongId: 'classic-dont-stop-believin',
+            practiceStyle: 'flow',
+          },
         },
       },
     ],
@@ -1017,9 +1154,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-20-s3',
-        title: 'Song: The Scientist (Flow Mode)',
-        instruction: 'Play the tender Dm7 – Bb – F – Fsus2 accompaniment with warm, even weight.',
-        durationMin: 6,
+        title: 'Song Spotlight: vi – IV – I – V Ballad Hook',
+        instruction: 'Jump directly into a popular song Intro or Chorus built on Dm – Bb – F – C at your skill level.',
+        durationMin: 4,
         xp: 85,
         preset: {
           mode: 'falling-notes',
@@ -1027,6 +1164,14 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.85,
           practiceStyle: 'flow',
+          spotlight: {
+            conceptLabel: 'Emotional Ballad (Dm – Bb – F – C)',
+            progressionId: 'emotional',
+            rootPc: 5,
+            preferredSectionKinds: ['intro', 'chorus', 'verse'],
+            preferredSongId: 'pop-the-scientist',
+            practiceStyle: 'flow',
+          },
         },
       },
     ],
@@ -1062,9 +1207,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-21-s2',
-        title: 'Song: Someone Like You (Rolling Ballad)',
-        instruction: 'Flow smoothly through A – E/G# – F#m – D with relaxed wrist rotation.',
-        durationMin: 8,
+        title: 'Song Spotlight: Rolling Ballad Chorus',
+        instruction: 'Jump right into the A – E/G# – F#m – D rolling arpeggio section at your skill level.',
+        durationMin: 5,
         xp: 90,
         preset: {
           mode: 'falling-notes',
@@ -1072,6 +1217,14 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.8,
           practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: 'A Major Rolling Ballad (A – E/G# – F#m – D)',
+            progressionId: 'pop-4',
+            rootPc: 9,
+            preferredSectionKinds: ['intro', 'chorus', 'verse'],
+            preferredSongId: 'pop-someone-like-you',
+            practiceStyle: 'wait',
+          },
         },
       },
     ],
@@ -1135,9 +1288,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
     steps: [
       {
         id: 'day-23-s1',
-        title: 'Song: Hallelujah (6/8 Gospel Ballad)',
-        instruction: 'Let the 6/8 rolling arpeggios sway naturally in Flow Mode at 85% tempo.',
-        durationMin: 7,
+        title: 'Song Spotlight: 6/8 Gospel Chorus',
+        instruction: 'Jump straight into the soaring 6/8 F – Am – F – C – G chorus at your skill level.',
+        durationMin: 4,
         xp: 85,
         preset: {
           mode: 'falling-notes',
@@ -1145,13 +1298,26 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.85,
           practiceStyle: 'flow',
+          spotlight: {
+            conceptLabel: '6/8 Gospel Ballad (C – Am – F – G)',
+            rootPc: 0,
+            targetChords: [
+              { rootPc: 0, quality: 'maj' },
+              { rootPc: 9, quality: 'min' },
+              { rootPc: 5, quality: 'maj' },
+              { rootPc: 7, quality: 'maj' },
+            ],
+            preferredSectionKinds: ['chorus', 'intro', 'verse'],
+            preferredSongId: 'classic-hallelujah',
+            practiceStyle: 'flow',
+          },
         },
       },
       {
         id: 'day-23-s2',
-        title: 'Song: Tiny Dancer (Piano Rock Ballad)',
-        instruction: 'Master the C – F/C – C pedal-bass pattern and steady right-hand rhythm.',
-        durationMin: 7,
+        title: 'Song Spotlight: Pedal-Bass Intro & Lift',
+        instruction: 'Jump directly into the iconic C – F/C pedal-bass intro at your skill level.',
+        durationMin: 4,
         xp: 85,
         preset: {
           mode: 'falling-notes',
@@ -1159,6 +1325,18 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.85,
           practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: 'Pedal-Bass Lift (C – F/C – G)',
+            rootPc: 0,
+            targetChords: [
+              { rootPc: 0, quality: 'maj' },
+              { rootPc: 5, quality: 'maj' },
+              { rootPc: 7, quality: 'maj' },
+            ],
+            preferredSectionKinds: ['intro', 'chorus'],
+            preferredSongId: 'classic-tiny-dancer',
+            practiceStyle: 'wait',
+          },
         },
       },
     ],
@@ -1208,9 +1386,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-24-s3',
-        title: 'Song: All of Me (Flow Mode)',
-        instruction: 'Perform the soulful ballad smoothly from verse to chorus at 85% speed.',
-        durationMin: 7,
+        title: 'Song Spotlight: 4-Flat Soul Ballad Chorus',
+        instruction: 'Jump directly into the Ab – Fm – Db – Eb chorus or intro adapted to your skill level.',
+        durationMin: 5,
         xp: 95,
         preset: {
           mode: 'falling-notes',
@@ -1218,6 +1396,14 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.85,
           practiceStyle: 'flow',
+          spotlight: {
+            conceptLabel: '4-Flat Soul Ballad (Fm – Db – Ab – Eb)',
+            progressionId: 'emotional',
+            rootPc: 8,
+            preferredSectionKinds: ['chorus', 'intro', 'verse'],
+            preferredSongId: 'pop-all-of-me',
+            practiceStyle: 'flow',
+          },
         },
       },
     ],
@@ -1418,6 +1604,28 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           autoStartDrill: true,
         },
       },
+      {
+        id: 'day-28-s4',
+        title: 'Song Spotlight: Jazz ii7 – V7 – Imaj7 Standard',
+        instruction: 'Jump straight into a classic jazz standard passage using Dm7 – G7 – Cmaj7 at your skill level.',
+        durationMin: 4,
+        xp: 90,
+        preset: {
+          mode: 'falling-notes',
+          songId: 'pop-fly-me-to-the-moon',
+          handFilter: 'both',
+          tempoScale: 0.85,
+          practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: 'Jazz Cadence (ii7 – V7 – Imaj7)',
+            progressionId: 'jazz-251',
+            rootPc: 0,
+            preferredSectionKinds: ['intro', 'chorus', 'verse'],
+            preferredSongId: 'pop-fly-me-to-the-moon',
+            practiceStyle: 'wait',
+          },
+        },
+      },
     ],
   },
   {
@@ -1451,9 +1659,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-29-s2',
-        title: 'Song: Rocket Man (Flow Mode Groove)',
-        instruction: 'Float from the Gm7 – C9 verse into the soaring Bb – Eb chorus in Flow Mode.',
-        durationMin: 6,
+        title: 'Song Spotlight: Dorian Space Groove Section',
+        instruction: 'Jump right into the Gm7 – C9 verse or Bb – Eb chorus adapted to your skill level.',
+        durationMin: 4,
         xp: 90,
         preset: {
           mode: 'falling-notes',
@@ -1461,13 +1669,26 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.85,
           practiceStyle: 'flow',
+          spotlight: {
+            conceptLabel: 'G Dorian Space Groove (Gm7 – C – Bb – Eb)',
+            rootPc: 7,
+            targetChords: [
+              { rootPc: 7, quality: 'min7' },
+              { rootPc: 0, quality: 'maj' },
+              { rootPc: 10, quality: 'maj' },
+              { rootPc: 3, quality: 'maj' },
+            ],
+            preferredSectionKinds: ['verse', 'chorus', 'intro'],
+            preferredSongId: 'classic-rocket-man',
+            practiceStyle: 'flow',
+          },
         },
       },
       {
         id: 'day-29-s3',
-        title: 'Bonus Challenge: A Thousand Miles (B Major)',
-        instruction: 'Bring sparkling articulation to Vanessa Carlton’s bright B Major pop piano riff.',
-        durationMin: 6,
+        title: 'Song Spotlight: B Major Pop Piano Intro',
+        instruction: 'Jump straight into the sparkling B Major piano intro riff at your skill level.',
+        durationMin: 4,
         xp: 95,
         preset: {
           mode: 'falling-notes',
@@ -1475,6 +1696,19 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.75,
           practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: 'B Major Pop Riff (B – E – F# – G#m)',
+            rootPc: 11,
+            targetChords: [
+              { rootPc: 11, quality: 'maj' },
+              { rootPc: 4, quality: 'maj' },
+              { rootPc: 6, quality: 'maj' },
+              { rootPc: 8, quality: 'min' },
+            ],
+            preferredSectionKinds: ['intro', 'chorus'],
+            preferredSongId: 'pop-thousand-miles',
+            practiceStyle: 'wait',
+          },
         },
       },
     ],
@@ -1510,9 +1744,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-30-s2',
-        title: 'Song: Your Song (Rolling Piano Ballad)',
-        instruction: 'Shape the tender Eb Major inversions and lyrical arpeggios smoothly.',
-        durationMin: 8,
+        title: 'Song Spotlight: Eb Slash-Chord Intro & Chorus',
+        instruction: 'Jump right into the tender Eb – Abmaj7 – Bb/D passage adapted to your skill level.',
+        durationMin: 5,
         xp: 95,
         preset: {
           mode: 'falling-notes',
@@ -1520,6 +1754,19 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.85,
           practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: 'Eb Lyrical Slash Chords (Eb – Abmaj7 – Bb/D)',
+            rootPc: 3,
+            targetChords: [
+              { rootPc: 3, quality: 'maj' },
+              { rootPc: 8, quality: 'maj7' },
+              { rootPc: 10, quality: 'maj' },
+              { rootPc: 0, quality: 'min' },
+            ],
+            preferredSectionKinds: ['intro', 'chorus', 'verse'],
+            preferredSongId: 'classic-your-song',
+            practiceStyle: 'wait',
+          },
         },
       },
     ],
@@ -1553,9 +1800,9 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
       },
       {
         id: 'day-31-s2',
-        title: 'Song: Bohemian Rhapsody (Ballad Accompaniment)',
-        instruction: 'Flow through the dramatic Bb – Gm – Cm – F7 – Eb – Bb/D ballad passage.',
-        durationMin: 9,
+        title: 'Song Spotlight: Theatrical Bb Ballad Chorus',
+        instruction: 'Jump directly into the dramatic Bb – Gm – Cm – F7 – Eb ballad section at your skill level.',
+        durationMin: 5,
         xp: 100,
         preset: {
           mode: 'falling-notes',
@@ -1563,6 +1810,20 @@ export const DAILY_CURRICULUM: DailyLesson[] = [
           handFilter: 'both',
           tempoScale: 0.8,
           practiceStyle: 'wait',
+          spotlight: {
+            conceptLabel: 'Theatrical Ballad (Bb – Gm – Cm – F7)',
+            rootPc: 10,
+            targetChords: [
+              { rootPc: 10, quality: 'maj' },
+              { rootPc: 7, quality: 'min' },
+              { rootPc: 0, quality: 'min' },
+              { rootPc: 5, quality: '7' },
+              { rootPc: 3, quality: 'maj' },
+            ],
+            preferredSectionKinds: ['chorus', 'intro', 'verse'],
+            preferredSongId: 'classic-bohemian-rhapsody',
+            practiceStyle: 'wait',
+          },
         },
       },
     ],
