@@ -237,16 +237,16 @@ function simplifyHandNotes(
   const out: SongNote[] = [];
 
   if (skillLevel === 'intermediate') {
-    const minGraceDur = secPerBeat * 0.16;
+    // Keep 95%+ of the authentic arrangement: only trim tiny grace notes and 4+ note stacks
+    const minGraceDur = Math.min(0.09, secPerBeat * 0.16);
     for (let i = 0; i < clusters.length; i++) {
       const cl = clusters[i];
       const next = clusters[i + 1];
-      // Skip isolated ultra-short grace note immediately preceding a stronger onset
       if (
         cl.notes.length === 1 &&
         cl.notes[0].duration < minGraceDur &&
         next &&
-        next.startTime - cl.startTime < secPerBeat * 0.25
+        next.startTime - cl.startTime < Math.min(0.14, secPerBeat * 0.24)
       ) {
         continue;
       }
@@ -259,7 +259,12 @@ function simplifyHandNotes(
       out.push(...trimmed);
     }
   } else if (skillLevel === 'early') {
-    const minStep = hand === 'right' ? secPerBeat * 0.44 : secPerBeat * 0.88;
+    // Preserve the full recognizable RH melody/riff (wall-clock capped so slow 60-70 BPM ballads stay authentic)
+    // while removing octave doublings, 4+ note stacks, and busy LH inner patterns
+    const minStep =
+      hand === 'right'
+        ? Math.min(0.16, secPerBeat * 0.25)
+        : Math.min(0.42, secPerBeat * 0.55);
     let lastKeptTime = -Infinity;
 
     for (const cl of clusters) {
@@ -267,7 +272,7 @@ function simplifyHandNotes(
       if (cl.startTime - lastKeptTime < minStep && !strong) continue;
 
       const deduped = dropOctaveDoublings(cl.notes, hand === 'right');
-      const maxVoices = hand === 'right' ? 3 : strong ? 2 : 1;
+      const maxVoices = hand === 'right' ? (strong ? 3 : 2) : strong ? 2 : 1;
       const maxSpan = hand === 'right' ? 10 : 8;
       const trimmed = trimClusterVoicing(
         deduped,
@@ -277,29 +282,37 @@ function simplifyHandNotes(
       );
 
       for (const n of trimmed) {
+        const minHold = hand === 'left' ? Math.min(0.45, secPerBeat * 0.6) : Math.min(0.2, secPerBeat * 0.3);
         out.push({
           ...n,
           duration: Number(
-            Math.min(Math.max(n.duration, secPerBeat * 0.38), sectionEnd - n.startTime + 0.15).toFixed(4)
+            Math.min(Math.max(n.duration, minHold), Math.max(0.08, sectionEnd - n.startTime + 0.15)).toFixed(4)
           ),
         });
       }
       lastKeptTime = cl.startTime;
     }
   } else {
-    // beginner
-    const minStep = hand === 'right' ? secPerBeat * 0.85 : secPerBeat * 1.7;
+    // beginner: keep the authentic lead melody/hook in RH (capped to 1-2 reachable notes)
+    // paired with clean single bass-root anchors in LH so the song sounds unmistakably like the original
+    const minStep =
+      hand === 'right'
+        ? Math.min(0.28, secPerBeat * 0.48)
+        : Math.min(0.75, secPerBeat * 0.95);
     let lastKeptTime = -Infinity;
 
     for (const cl of clusters) {
       const strong = isNearStrongBeat(cl.startTime, sectionStart, secPerBeat, beatsPerBar);
-      if (cl.startTime - lastKeptTime < minStep && !(hand === 'left' && strong && cl.startTime - lastKeptTime >= secPerBeat * 0.9)) {
+      if (
+        cl.startTime - lastKeptTime < minStep &&
+        !(strong && cl.startTime - lastKeptTime >= minStep * 0.65)
+      ) {
         continue;
       }
 
       const deduped = dropOctaveDoublings(cl.notes, hand === 'right');
-      const maxVoices = hand === 'right' ? (strong ? 3 : 2) : 1;
-      const maxSpan = hand === 'right' ? 9 : 7;
+      const maxVoices = hand === 'right' ? (strong ? 2 : 1) : 1;
+      const maxSpan = hand === 'right' ? 8 : 7;
       const trimmed = trimClusterVoicing(
         deduped,
         maxVoices,
@@ -308,11 +321,11 @@ function simplifyHandNotes(
       );
 
       for (const n of trimmed) {
-        const minHold = hand === 'left' ? secPerBeat * 1.4 : secPerBeat * 0.7;
+        const minHold = hand === 'left' ? Math.min(0.95, secPerBeat * 1.1) : Math.min(0.26, secPerBeat * 0.45);
         out.push({
           ...n,
           duration: Number(
-            Math.min(Math.max(n.duration, minHold), Math.max(0.12, sectionEnd - n.startTime + 0.15)).toFixed(4)
+            Math.min(Math.max(n.duration, minHold), Math.max(0.1, sectionEnd - n.startTime + 0.15)).toFixed(4)
           ),
         });
       }

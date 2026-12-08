@@ -400,8 +400,16 @@ export function detectSongSections(song: SongData, precomputedChords?: BarChordI
 
   const barChords = precomputedChords ?? extractBarChords(song);
 
-  // Choose natural phrase length (4 bars for slow ballads <= 78 BPM, 8 bars for faster songs)
-  const phraseBars = song.bpm <= 78 || totalBars < 24 ? 4 : 8;
+  // Choose natural phrase length targeting ~14-24s per section:
+  // slow ballads (<=78 BPM): 4 bars; standard (79-134 BPM): 8 bars; double-time (>=135 BPM): 12 or 16 bars
+  const phraseBars =
+    song.bpm <= 78 || totalBars < 24
+      ? 4
+      : song.bpm >= 135 && totalBars >= 48
+        ? song.timeSignature?.[0] === 3
+          ? 16
+          : 12
+        : 8;
   const phrases: Array<{
     startBar: number;
     endBar: number;
@@ -470,8 +478,14 @@ export function detectSongSections(song: SongData, precomputedChords?: BarChordI
     });
   }
 
-  // Filter out completely empty phrases
-  const nonEmpty = phrases.filter((p) => p.noteCount >= 4);
+  // Filter out completely empty or sparse countdown phrases (< 16 notes when richer phrases exist)
+  const nonEmpty = phrases.filter((p) => p.noteCount >= 12);
+  if (nonEmpty.length === 0) {
+    const anyNotes = phrases.filter((p) => p.noteCount >= 4);
+    if (anyNotes.length > 0) {
+      nonEmpty.push(...anyNotes);
+    }
+  }
   if (nonEmpty.length === 0) {
     return [
       {

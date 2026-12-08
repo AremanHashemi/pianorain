@@ -56,8 +56,8 @@ describe('music/songSections & songSpotlightMatcher & skillAdapter', () => {
     expect(flyMeChords.length).toBeGreaterThanOrEqual(8);
   });
 
-  it('matches popular song sections by exact key and transposed Roman-numeral progressions', () => {
-    // Classic Pop I - V - vi - IV in C should discover multiple popular songs (exact + transposed)
+  it('matches popular song sections by exact key and transposed Roman-numeral progressions, prioritizing authentic MuseScore scores', () => {
+    // Classic Pop I - V - vi - IV in C should discover multiple popular songs and rank exact MuseScore scores ahead of improvised ones
     const pop4Matches = findSongSectionMatches(
       BUILTIN_SONGS,
       {
@@ -71,11 +71,11 @@ describe('music/songSections & songSpotlightMatcher & skillAdapter', () => {
       5
     );
     expect(pop4Matches.length).toBeGreaterThanOrEqual(2);
-    expect(pop4Matches[0].song.id).toBe('classic-let-it-be');
+    expect(pop4Matches[0].isExactScore).toBe(true);
     expect(['intro', 'chorus', 'verse']).toContain(pop4Matches[0].section.kind);
     expect(pop4Matches[0].matchedChords.length).toBeGreaterThanOrEqual(2);
 
-    // Chromatic vampire progression (F - A7 - Bb - Bbm) matches vampire's section
+    // Chromatic vampire progression (F - A7 - Bb - Bbm) matches vampire's exact MuseScore section
     const vampireMatches = findSongSectionMatches(
       BUILTIN_SONGS,
       {
@@ -90,6 +90,7 @@ describe('music/songSections & songSpotlightMatcher & skillAdapter', () => {
     );
     expect(vampireMatches.length).toBeGreaterThanOrEqual(1);
     expect(vampireMatches[0].song.id).toBe('rodrigo-vampire');
+    expect(vampireMatches[0].isExactScore).toBe(true);
   });
 
   it('simplifies dense MuseScore sections progressively across skill tiers while keeping valid note invariants', () => {
@@ -153,6 +154,9 @@ describe('music/songSections & songSpotlightMatcher & skillAdapter', () => {
         const matches = findSongSectionMatches(BUILTIN_SONGS, step.preset.spotlight!, skill, 3);
         expect(matches.length, `${lesson.id}/${step.id} (${skill})`).toBeGreaterThanOrEqual(1);
         const top = matches[0];
+        expect(top.isExactScore, `${lesson.id}/${step.id} top pick uses exact MuseScore score`).toBe(
+          true
+        );
         const adapted = adaptSongSectionForSkill(top.song, top.section, skill);
         expect(
           adapted.excerptSong.notes.length,

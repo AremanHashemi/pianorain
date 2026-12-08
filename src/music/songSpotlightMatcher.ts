@@ -372,8 +372,10 @@ export function findSongSectionMatches(
       }
 
       const sectionBonus = getSectionKindBonus(section.kind, preferredKinds);
-      const exactScoreBonus = isExactScore ? 9 : 0;
-      const preferredSongBonus = isPreferredSong ? 18 : 0;
+      // Strongly favor authentic MuseScore exact scores over `(Improvised)` hand-arranged placeholders
+      const exactScoreBonus = isExactScore ? 38 : 0;
+      // Full preferred-song continuity bonus only for authentic exact scores; small tie-breaker if improvised
+      const preferredSongBonus = isPreferredSong ? (isExactScore ? 18 : 5) : 0;
       const totalScore = harmonicScore + sectionBonus + exactScoreBonus + preferredSongBonus + skillBonus;
 
       const candidate: MatchedSongSection = {
