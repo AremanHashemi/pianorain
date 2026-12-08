@@ -53,6 +53,7 @@ export const TopBar: React.FC = () => {
     mode,
     setMode,
     micRunning,
+    micError,
     micTelemetry,
     startMic,
     stopMic,
@@ -198,6 +199,7 @@ export const TopBar: React.FC = () => {
           >
             <button
               type="button"
+              data-mic-trigger="true"
               onClick={() => (micRunning ? void stopMic() : void startMic())}
               className={`flex items-center gap-1.5 rounded-full font-semibold transition-all ${compactBar ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs sm:px-3'
                 } ${micRunning
@@ -335,8 +337,18 @@ export const TopBar: React.FC = () => {
                 iPhone tip: Make sure the side Silent Switch is turned off to hear piano playback.
               </div>
 
+              {micError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-500/40 bg-rose-500/12 px-3 py-2.5 text-[11px] leading-relaxed text-rose-200"
+                >
+                  {micError}
+                </div>
+              )}
+
               <button
                 type="button"
+                data-mic-trigger="true"
                 onClick={() => (micRunning ? void stopMic() : void startMic())}
                 className={`flex min-h-11 w-full items-center justify-between rounded-2xl border px-4 py-3 font-semibold ${micRunning
                   ? 'border-amber-400/45 bg-amber-400/15 text-amber-100'

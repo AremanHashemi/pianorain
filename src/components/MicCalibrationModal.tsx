@@ -103,6 +103,8 @@ export const MicCalibrationModal: React.FC = () => {
                 1. Microphone Input
               </span>
               <button
+                type="button"
+                data-mic-trigger="true"
                 onClick={() => (micRunning ? void stopMic() : void startMic(micConfig.deviceId))}
                 className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${micRunning
                     ? 'bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/40 hover:bg-rose-500/25'

@@ -152,9 +152,10 @@ describe('PianoRain App Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Expand sidebar$/i }));
     expect(screen.getByLabelText('Studio Navigation')).toBeTruthy();
 
-    // Enter Falling Notes and toggle Zen Mode — reduces both TopBar and left pane
+    // Enter Falling Notes, pick a compact beginner piece for Fit Keys, and toggle Zen Mode
     fireEvent.click(screen.getByRole('button', { name: /Falling Notes/i }));
     expect(screen.getByText('Song Library')).toBeTruthy();
+    fireEvent.click(screen.getByText(/Ode to Joy/i));
     fireEvent.click(screen.getByRole('button', { name: /Zen/i }));
     expect(screen.queryByText('Song Library')).toBeNull();
     expect(screen.getByRole('button', { name: /Exit Zen/i })).toBeTruthy();
@@ -276,11 +277,35 @@ describe('PianoRain App Integration', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Close lesson details' }));
 
       // 4. Switch to Play via bottom tab bar -> 25-key playable portrait window + Octave Rail + Compact HUD
+      window.sessionStorage.removeItem('pianorain_mic_tip_dismissed');
       fireEvent.click(screen.getByRole('button', { name: /^Play$/i }));
       expect(screen.getByTestId('mobile-portrait-hud')).toBeTruthy();
       expect(screen.getByTestId('mobile-octave-rail')).toBeTruthy();
       expect(document.querySelectorAll('[data-midi]').length).toBe(25);
       expect(screen.getByText('C3–C5')).toBeTruthy();
+
+      // Mobile Mic Tip has a cancel button that dismisses it
+      expect(screen.getByText(/Tip: Enable Mic to play with your digital piano/i)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss mic tip' }));
+      expect(screen.queryByText(/Tip: Enable Mic to play with your digital piano/i)).toBeNull();
+
+      // Rotate into mobile landscape (not in Zen mode): -5s / +5s buttons appear to the left of Wait | Flow | Listen
+      fireEvent.click(screen.getByRole('button', { name: 'Rotate' }));
+      const seekControls = screen.getByTestId('mobile-seek-controls');
+      const waitBtn = screen.getByRole('button', { name: 'Wait Mode' });
+      expect(seekControls.compareDocumentPosition(waitBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Forward 5 seconds' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Rewind 5 seconds' }));
+
+      // Entering Zen mode hides the mobile -5s / +5s controls; exiting Zen restores them
+      fireEvent.click(screen.getByRole('button', { name: /^Zen$/i }));
+      expect(screen.queryByTestId('mobile-seek-controls')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /^Exit Zen$/i }));
+      expect(screen.getByTestId('mobile-seek-controls')).toBeTruthy();
+
+      // Exit Rotate back to portrait for remaining mobile checks
+      fireEvent.click(screen.getByRole('button', { name: /Exit Rotate/i }));
+      expect(screen.getByTestId('mobile-portrait-hud')).toBeTruthy();
 
       // Shifting octave rail updates the playable 2-octave window
       fireEvent.click(screen.getByRole('button', { name: 'Shift keyboard up one octave' }));
@@ -379,6 +404,108 @@ describe('PianoRain App Integration', () => {
       Object.defineProperty(navigator, 'userAgent', { value: origUA, configurable: true });
       Object.defineProperty(navigator, 'standalone', { value: undefined, configurable: true });
       Object.defineProperty(window, 'screen', { value: origScreen, configurable: true });
+      syncIosStandaloneViewport();
+    }
+  });
+
+  it('switches iOS audioSession to play-and-record before getUserMedia, surfaces mic permission errors in Mobile Audio Sheet, and wraps Free Play header cleanly', async () => {
+    const origW = window.innerWidth;
+    const origH = window.innerHeight;
+    const origUA = navigator.userAgent;
+    const origMediaDevices = navigator.mediaDevices;
+    const origAudioSession = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    const origAudioCtx = window.AudioContext;
+
+    const audioSession = { type: 'playback' };
+    let sessionTypeAtGetUserMedia: string | undefined;
+    const getUserMediaMock = vi.fn().mockImplementation(async () => {
+      sessionTypeAtGetUserMedia = audioSession.type;
+      const err = new Error('Permission denied');
+      err.name = 'NotAllowedError';
+      throw err;
+    });
+
+    const fakeParam = (value = 0) => ({
+      value,
+      setValueAtTime: vi.fn(),
+      setTargetAtTime: vi.fn(),
+      linearRampToValueAtTime: vi.fn(),
+      exponentialRampToValueAtTime: vi.fn(),
+      cancelScheduledValues: vi.fn(),
+    });
+    const fakeNode = () => ({
+      gain: fakeParam(1),
+      threshold: fakeParam(0),
+      knee: fakeParam(0),
+      ratio: fakeParam(1),
+      attack: fakeParam(0),
+      release: fakeParam(0),
+      frequency: fakeParam(0),
+      Q: fakeParam(1),
+      type: 'lowpass',
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    });
+
+    class StubAudioContext {
+      state = 'running';
+      sampleRate = 48000;
+      currentTime = 0;
+      destination = {};
+      createGain = vi.fn(fakeNode);
+      createDynamicsCompressor = vi.fn(fakeNode);
+      createBiquadFilter = vi.fn(fakeNode);
+      createConvolver = vi.fn(() => ({ buffer: null, connect: vi.fn(), disconnect: vi.fn() }));
+      createBuffer = vi.fn(() => ({ getChannelData: () => new Float32Array(1) }));
+      createBufferSource = vi.fn(() => ({ buffer: null, connect: vi.fn(), start: vi.fn() }));
+      resume = vi.fn().mockResolvedValue(undefined);
+      close = vi.fn().mockResolvedValue(undefined);
+    }
+
+    Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15',
+      configurable: true,
+    });
+    Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+    Object.defineProperty(navigator, 'audioSession', { value: audioSession, configurable: true });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: getUserMediaMock, enumerateDevices: vi.fn().mockResolvedValue([]) },
+      configurable: true,
+    });
+    Object.defineProperty(window, 'AudioContext', { value: StubAudioContext, configurable: true });
+
+    try {
+      render(<App />);
+
+      // Open Mobile Audio Sheet and tap Enable Piano Microphone
+      fireEvent.click(screen.getByTestId('mobile-audio-capsule'));
+      const micBtn = screen.getByRole('button', { name: /Enable Piano Microphone/i });
+      expect(micBtn.getAttribute('data-mic-trigger')).toBe('true');
+      fireEvent.click(micBtn);
+
+      // Wait for async rejection -> error alert must be surfaced in Mobile Audio Sheet
+      const alert = await screen.findByRole('alert');
+      expect(sessionTypeAtGetUserMedia).toBe('play-and-record');
+      expect(getUserMediaMock).toHaveBeenCalledTimes(1);
+      expect(alert.textContent).toMatch(/iOS Settings.*Safari.*Microphone/i);
+      fireEvent.click(screen.getByRole('button', { name: 'Close audio controls' }));
+
+      // Navigate to Free Play via More drawer and verify clean header wrapping/spacing
+      fireEvent.click(screen.getByRole('button', { name: 'More studio modes' }));
+      fireEvent.click(screen.getByRole('button', { name: /Free Play/i }));
+      const badge = screen.getByText('Polyphonic Listening');
+      expect(badge.className).toContain('whitespace-nowrap');
+      expect(badge.parentElement?.className).toContain('flex-wrap');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: origW, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { value: origH, configurable: true });
+      Object.defineProperty(navigator, 'userAgent', { value: origUA, configurable: true });
+      Object.defineProperty(navigator, 'standalone', { value: undefined, configurable: true });
+      Object.defineProperty(navigator, 'audioSession', { value: origAudioSession, configurable: true });
+      Object.defineProperty(navigator, 'mediaDevices', { value: origMediaDevices, configurable: true });
+      Object.defineProperty(window, 'AudioContext', { value: origAudioCtx, configurable: true });
       syncIosStandaloneViewport();
     }
   });

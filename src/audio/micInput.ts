@@ -1,3 +1,4 @@
+import { detectIosEnvironment } from '../hooks/useMobileViewport';
 import {
   computeMagnitudeSpectrum,
   computeRmsDb,
@@ -46,8 +47,8 @@ const MAX_TAKE_DURATION_SEC = 600; // 10-minute safety cap on raw PCM take buffe
 function getWorkletUrl(): string {
   const base =
     typeof import.meta !== 'undefined' &&
-    typeof import.meta.env !== 'undefined' &&
-    typeof import.meta.env.BASE_URL === 'string'
+      typeof import.meta.env !== 'undefined' &&
+      typeof import.meta.env.BASE_URL === 'string'
       ? import.meta.env.BASE_URL
       : '/';
   const normalized = base.endsWith('/') ? base : `${base}/`;
@@ -212,9 +213,49 @@ export class MicInputEngine {
     return this.minMidi <= 21 ? 26 : 32;
   }
 
+  private formatMicPermissionError(err: unknown): Error {
+    const ios = detectIosEnvironment();
+    const errName = err instanceof Error ? err.name : '';
+    const errMsg = err instanceof Error ? err.message : String(err ?? '');
+
+    if (
+      errName === 'NotAllowedError' ||
+      errName === 'PermissionDeniedError' ||
+      errName === 'SecurityError' ||
+      /denied|not allowed|permission/i.test(errMsg)
+    ) {
+      if (ios.isIOS && ios.isStandalone) {
+        return new Error(
+          'iOS blocked microphone access in Home Screen mode. Check iOS Settings → Safari → Microphone (set to Ask or Allow), force-close and reopen PianoRain, or open PianoRain in Safari if iOS still blocks standalone mic prompts.'
+        );
+      }
+      if (ios.isIOS) {
+        return new Error(
+          'Microphone permission was denied. Tap "aA" in Safari → Website Settings → Microphone → Allow, then try again.'
+        );
+      }
+      return new Error(
+        'Microphone permission was denied. Allow microphone access in your browser site settings and try again.'
+      );
+    }
+
+    if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+      return new Error('No microphone was found on this device.');
+    }
+
+    if (errName === 'NotReadableError' || errName === 'TrackStartError' || errName === 'AbortError') {
+      return new Error(
+        'Microphone is busy or unavailable (another app or call may be using it). Close other audio apps and try again.'
+      );
+    }
+
+    return err instanceof Error ? err : new Error(errMsg || 'Unable to access microphone.');
+  }
+
   private async acquireMediaStream(preferredDeviceId?: string): Promise<MediaStream> {
-    // iOS 16.4+ Safari: set audioSession to 'play-and-record' so WebKit keeps playback
-    // on the main speaker instead of ducking or routing to the quiet phone earpiece.
+    const ios = detectIosEnvironment();
+    // iOS 16.4+ Safari / Home Screen PWA: switch audioSession to 'play-and-record' synchronously
+    // BEFORE calling getUserMedia so WebKit does not reject capture under a 'playback' session.
     try {
       const nav = navigator as NavigatorWithAudioSession;
       if (nav.audioSession) {
@@ -230,49 +271,175 @@ export class MicInputEngine {
       autoGainControl: false,
     };
 
-    const targetId = preferredDeviceId || this.config.deviceId;
+    const isPermissionError = (err: unknown): boolean => {
+      const name = err instanceof Error ? err.name : '';
+      return (
+        name === 'NotAllowedError' ||
+        name === 'PermissionDeniedError' ||
+        name === 'SecurityError'
+      );
+    };
+
+    // On iOS, deviceIds rotate across Home Screen/Safari launches and using `{ exact }` triggers
+    // an async rejection that expires the transient user gesture before the permission prompt.
+    const targetId = ios.isIOS ? undefined : preferredDeviceId || this.config.deviceId;
     if (targetId) {
       try {
         return await navigator.mediaDevices.getUserMedia({
           audio: { ...rawMusicConstraints, deviceId: { exact: targetId } },
           video: false,
         });
-      } catch {
-        // Stale or rotated iOS Safari deviceId -> fall through to default raw musical stream
+      } catch (err) {
+        if (isPermissionError(err)) {
+          throw this.formatMicPermissionError(err);
+        }
+        // Stale desktop deviceId -> fall through to default raw musical stream
       }
     }
 
     try {
+      // On iOS standalone PWAs, keep constraints minimal first when needed, while still disabling
+      // speech processing for raw piano acoustics.
       return await navigator.mediaDevices.getUserMedia({
         audio: rawMusicConstraints,
         video: false,
       });
-    } catch {
-      // Final fallback for older mobile WebViews that reject explicit boolean audio constraints
-      return await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: false,
-      });
+    } catch (err) {
+      if (isPermissionError(err)) {
+        throw this.formatMicPermissionError(err);
+      }
+      // Fallback for WebViews/devices that reject explicit boolean audio constraints
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: false,
+        });
+      } catch (fallbackErr) {
+        throw this.formatMicPermissionError(fallbackErr);
+      }
     }
   }
 
+  private teardownSync(): AudioContext | null {
+    this.usingWorklet = false;
+    this.recordingTake = false;
+    this.takeChunks = [];
+    this.takeTotalSamples = 0;
+
+    if (this.fallbackTimerId !== null) {
+      window.clearInterval(this.fallbackTimerId);
+      this.fallbackTimerId = null;
+    }
+    if (this.watchdogTimerId !== null) {
+      window.clearInterval(this.watchdogTimerId);
+      this.watchdogTimerId = null;
+    }
+
+    if (this.workletNode) {
+      this.workletNode.port.onmessage = null;
+      try {
+        this.workletNode.disconnect();
+      } catch {
+        // ignore
+      }
+      this.workletNode = null;
+    }
+    if (this.silentSink) {
+      try {
+        this.silentSink.disconnect();
+      } catch {
+        // ignore
+      }
+      this.silentSink = null;
+    }
+
+    const releaseEvents = this.tracker.reset();
+    for (const ev of releaseEvents) {
+      this.onNoteEvent?.(ev);
+    }
+
+    if (this.stream) {
+      for (const track of this.stream.getTracks()) {
+        track.stop();
+      }
+      this.stream = null;
+    }
+
+    const oldCtx = this.ctx;
+    this.ctx = null;
+    this.hpf1 = null;
+    this.hpf2 = null;
+    this.analyser = null;
+    this.prevLinearSpec = null;
+    this.shortEnergySpec = null;
+    this.shortFastSpec = null;
+    this.shortMidSpec = null;
+    this.cachedBass16k = null;
+    this.noiseProfile = null;
+    this.midNoiseProfile = null;
+    this.fastNoiseProfile = null;
+    return oldCtx;
+  }
+
   public async start(deviceId?: string): Promise<void> {
-    if (this.isRunning()) {
-      await this.stop();
+    // Stop any previous capture synchronously (never `await` before getUserMedia, or iOS
+    // standalone PWAs lose the user gesture activation and fail with NotAllowedError).
+    if (this.isRunning() || this.ctx || this.stream) {
+      const oldCtx = this.teardownSync();
+      if (oldCtx) {
+        void oldCtx.close().catch(() => { });
+      }
+    }
+
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      throw new Error(
+        'Microphone access requires HTTPS. Open PianoRain over https:// before adding it to your Home Screen.'
+      );
     }
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error('Microphone access is not supported in this browser.');
+      const ios = detectIosEnvironment();
+      throw new Error(
+        ios.isIOS && ios.isStandalone
+          ? 'Microphone API is unavailable in this Home Screen session. Make sure PianoRain was added over HTTPS, or open it in Safari.'
+          : 'Microphone access is not supported in this browser.'
+      );
     }
 
-    this.stream = await this.acquireMediaStream(deviceId);
+    // Switch iOS 16.4+ audioSession to 'play-and-record' synchronously BEFORE creating AudioContext
+    // or calling getUserMedia so WebKit does not reject capture under a 'playback' session.
+    try {
+      const nav = navigator as NavigatorWithAudioSession;
+      if (nav.audioSession) {
+        nav.audioSession.type = 'play-and-record';
+      }
+    } catch {
+      // ignore on browsers without audioSession
+    }
 
+    // Create & unlock AudioContext synchronously inside the user tap gesture BEFORE awaiting
+    // getUserMedia (iOS WebKit expires user activation while the permission dialog is open).
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    this.ctx = new AudioCtx();
+    const nextCtx = new AudioCtx();
+    const resumePromise = nextCtx.state === 'suspended' ? nextCtx.resume().catch(() => { }) : null;
+
+    let acquiredStream: MediaStream;
+    try {
+      acquiredStream = await this.acquireMediaStream(deviceId);
+    } catch (err) {
+      void nextCtx.close().catch(() => { });
+      throw err;
+    }
+
+    this.stream = acquiredStream;
+    this.ctx = nextCtx;
+    if (resumePromise) {
+      await resumePromise;
+    }
     if (this.ctx.state === 'suspended') {
-      await this.ctx.resume();
+      await this.ctx.resume().catch(() => { });
     }
 
     const source = this.ctx.createMediaStreamSource(this.stream);
@@ -363,65 +530,10 @@ export class MicInputEngine {
   }
 
   public async stop(): Promise<void> {
-    this.usingWorklet = false;
-    this.recordingTake = false;
-    this.takeChunks = [];
-    this.takeTotalSamples = 0;
-
-    if (this.fallbackTimerId !== null) {
-      window.clearInterval(this.fallbackTimerId);
-      this.fallbackTimerId = null;
+    const oldCtx = this.teardownSync();
+    if (oldCtx) {
+      await oldCtx.close().catch(() => { });
     }
-    if (this.watchdogTimerId !== null) {
-      window.clearInterval(this.watchdogTimerId);
-      this.watchdogTimerId = null;
-    }
-
-    if (this.workletNode) {
-      this.workletNode.port.onmessage = null;
-      try {
-        this.workletNode.disconnect();
-      } catch {
-        // ignore
-      }
-      this.workletNode = null;
-    }
-    if (this.silentSink) {
-      try {
-        this.silentSink.disconnect();
-      } catch {
-        // ignore
-      }
-      this.silentSink = null;
-    }
-
-    const releaseEvents = this.tracker.reset();
-    for (const ev of releaseEvents) {
-      this.onNoteEvent?.(ev);
-    }
-
-    if (this.stream) {
-      for (const track of this.stream.getTracks()) {
-        track.stop();
-      }
-      this.stream = null;
-    }
-
-    if (this.ctx) {
-      await this.ctx.close().catch(() => {});
-      this.ctx = null;
-    }
-    this.hpf1 = null;
-    this.hpf2 = null;
-    this.analyser = null;
-    this.prevLinearSpec = null;
-    this.shortEnergySpec = null;
-    this.shortFastSpec = null;
-    this.shortMidSpec = null;
-    this.cachedBass16k = null;
-    this.noiseProfile = null;
-    this.midNoiseProfile = null;
-    this.fastNoiseProfile = null;
 
     this.onTelemetry?.({
       rmsDb: -90,

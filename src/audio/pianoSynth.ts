@@ -155,7 +155,7 @@ export class PianoSynthEngine {
       }
       try {
         if ((oldCtx.state as string) !== 'closed' && typeof oldCtx.close === 'function') {
-          void oldCtx.close().catch(() => {});
+          void oldCtx.close().catch(() => { });
         }
       } catch {
         // ignore
@@ -240,9 +240,16 @@ export class PianoSynthEngine {
    * and returning to the webpage recovers audio 100% reliably without refreshing.
    */
   public installUnlockListeners(): () => void {
-    if (typeof window === 'undefined') return () => {};
+    if (typeof window === 'undefined') return () => { };
 
-    const onGesture = () => {
+    const onGesture = (ev: Event) => {
+      // Do not force AVAudioSession into 'playback' on the exact tap that enables the microphone
+      if (
+        ev.target instanceof Element &&
+        ev.target.closest('[data-mic-trigger="true"]')
+      ) {
+        return;
+      }
       if (
         !this.ctx ||
         !this.unlocked ||

@@ -377,24 +377,24 @@ export const FreePlayMode: React.FC = () => {
   }, [recordedNotes]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0c1018] p-4 sm:p-6">
-      <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-5 lg:grid-cols-12">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0c1018] px-3 pt-2.5 pb-10 sm:p-6">
+      <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-3.5 sm:gap-5 lg:grid-cols-12">
         {/* Left: Live Chord Detector & Staff Preview */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#131823] p-5 lg:col-span-7">
+        <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#131823] p-3.5 sm:p-5 lg:col-span-7">
           <div>
-            <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-sm font-bold text-white">
-                <Disc3 className="h-4 w-4 text-emerald-400" />
-                Live Chord & Pitch Inspector
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex min-w-0 items-center gap-2 text-sm font-bold text-white">
+                <Disc3 className="h-4 w-4 shrink-0 text-emerald-400" />
+                <span className="truncate">Live Chord &amp; Pitch Inspector</span>
               </h2>
-              <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-amber-300">
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-amber-300">
                 Polyphonic Listening
               </span>
             </div>
 
-            <div className="mt-4 grid grid-cols-1 items-center gap-4 sm:grid-cols-2">
+            <div className="mt-3 grid grid-cols-1 items-center gap-3 sm:mt-4 sm:grid-cols-2 sm:gap-4">
               {/* Big Chord Display */}
-              <div className="flex min-h-[152px] flex-col items-center justify-center rounded-2xl border border-slate-800 bg-[#0b0e14] p-4 text-center">
+              <div className="flex min-h-[112px] flex-col items-center justify-center rounded-2xl border border-slate-800 bg-[#0b0e14] p-3 text-center sm:min-h-[152px] sm:p-4">
                 {detectedChord ? (
                   <>
                     <div className="font-mono text-4xl font-bold tracking-tight text-amber-300">
@@ -445,14 +445,14 @@ export const FreePlayMode: React.FC = () => {
               </div>
 
               {/* Live Mini Grand Staff */}
-              <div className="rounded-2xl border border-slate-800 bg-[#0b0e14] p-2">
+              <div className="flex items-center justify-center rounded-2xl border border-slate-800 bg-[#0b0e14] p-2 [&>svg]:max-h-[156px] [&>svg]:w-auto sm:[&>svg]:max-h-none sm:[&>svg]:w-full">
                 <GrandStaffSvg mode="grand" notes={[]} liveStackMidis={activeMidiList} compact />
               </div>
             </div>
           </div>
 
           {/* Session Recorder Strip */}
-          <div className="mt-5 rounded-xl border border-slate-800 bg-[#0b0e14] p-4">
+          <div className="mt-3.5 rounded-xl border border-slate-800 bg-[#0b0e14] p-3.5 sm:mt-5 sm:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="flex items-center gap-2">
@@ -470,11 +470,10 @@ export const FreePlayMode: React.FC = () => {
                       type="button"
                       onClick={() => setUseRefinedTake((v) => !v)}
                       title="Toggle between Pass-2 Studio Refined audio transcription and raw live events"
-                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors ${
-                        useRefinedTake
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors ${useRefinedTake
                           ? 'bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/35'
                           : 'bg-slate-800 text-slate-400 hover:text-slate-200'
-                      }`}
+                        }`}
                     >
                       <Sparkles className="h-2.5 w-2.5" />
                       {useRefinedTake ? 'Studio Refined' : 'Live Raw'}
@@ -499,11 +498,10 @@ export const FreePlayMode: React.FC = () => {
                     onClick={() => setCountInEnabled((v) => !v)}
                     aria-pressed={countInEnabled}
                     title="1-bar metronome count-in before recording begins"
-                    className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors ${
-                      countInEnabled
+                    className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors ${countInEnabled
                         ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
                         : 'border-slate-700 bg-slate-800/70 text-slate-400 hover:text-slate-200'
-                    }`}
+                      }`}
                   >
                     1-Bar Count
                   </button>
@@ -511,11 +509,10 @@ export const FreePlayMode: React.FC = () => {
 
                 <button
                   onClick={toggleRecording}
-                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    isRecording || countInRemaining !== null
+                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${isRecording || countInRemaining !== null
                       ? 'bg-rose-500 text-white hover:bg-rose-400'
                       : 'bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/40 hover:bg-rose-500/25'
-                  }`}
+                    }`}
                 >
                   {isRecording || countInRemaining !== null ? (
                     <Square className="h-3.5 w-3.5 fill-current" />
@@ -580,11 +577,10 @@ export const FreePlayMode: React.FC = () => {
                       key={opt.val}
                       type="button"
                       onClick={() => setQuantizeStrength(opt.val)}
-                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${
-                        quantizeStrength === opt.val
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${quantizeStrength === opt.val
                           ? 'bg-emerald-500/20 text-emerald-300'
                           : 'text-slate-400 hover:text-slate-200'
-                      }`}
+                        }`}
                     >
                       {opt.label}
                     </button>
@@ -596,9 +592,9 @@ export const FreePlayMode: React.FC = () => {
         </div>
 
         {/* Right Column: Precision Metronome */}
-        <div className="space-y-5 lg:col-span-5">
+        <div className="space-y-3.5 sm:space-y-5 lg:col-span-5">
           {/* Precision Metronome Card */}
-          <div className="rounded-2xl border border-slate-800 bg-[#131823] p-5">
+          <div className="rounded-2xl border border-slate-800 bg-[#131823] p-3.5 sm:p-5">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-sm font-bold text-white">
                 <Timer className="h-4 w-4 text-emerald-400" />
@@ -606,11 +602,10 @@ export const FreePlayMode: React.FC = () => {
               </h2>
               <button
                 onClick={toggleMetronome}
-                className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                  metroRunning
+                className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${metroRunning
                     ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
                     : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                }`}
+                  }`}
               >
                 {metroRunning ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current" />}
                 {metroRunning ? 'Stop' : 'Start'}
@@ -624,20 +619,19 @@ export const FreePlayMode: React.FC = () => {
                 return (
                   <div
                     key={idx}
-                    className={`h-4 w-4 rounded-full transition-all duration-75 ${
-                      lit
+                    className={`h-4 w-4 rounded-full transition-all duration-75 ${lit
                         ? idx === 0
                           ? 'scale-125 bg-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.9)]'
                           : 'scale-115 bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.8)]'
                         : 'bg-slate-800'
-                    }`}
+                      }`}
                   />
                 );
               })}
             </div>
 
             {/* BPM + Tap Tempo */}
-            <div className="mb-3 flex items-center justify-between gap-3">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setBpm((b) => Math.max(30, b - 5))}
@@ -683,11 +677,10 @@ export const FreePlayMode: React.FC = () => {
                     <button
                       key={sig}
                       onClick={() => setTimeSig(sig)}
-                      className={`rounded py-1 font-mono text-[10px] font-semibold ${
-                        timeSig === sig
+                      className={`rounded py-1 font-mono text-[10px] font-semibold ${timeSig === sig
                           ? 'bg-emerald-500/20 text-emerald-300'
                           : 'text-slate-400 hover:text-slate-200'
-                      }`}
+                        }`}
                     >
                       {sig}
                     </button>

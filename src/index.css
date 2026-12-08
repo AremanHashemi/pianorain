@@ -26,7 +26,7 @@
     }
 
     html.ios-standalone.ios-notched {
-      --safe-top: max(env(safe-area-inset-top, 0px), 54px);
+      --safe-top: max(env(safe-area-inset-top, 0px), 59px);
       --safe-bottom: max(env(safe-area-inset-bottom, 0px), 20px);
     }
   }
