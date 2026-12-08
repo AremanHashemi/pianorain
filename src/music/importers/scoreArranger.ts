@@ -419,12 +419,21 @@ function assignChordFingers(sortedMidis: number[], hand: 'left' | 'right'): Fing
       return [1, 2];
     }
     if (k === 3) {
-      if (span >= 10) {
-        return sortedMidis[1] - sortedMidis[0] <= 4 ? [1, 2, 5] : [1, 3, 5];
+      const gap1 = sortedMidis[1] - sortedMidis[0];
+      const gap2 = sortedMidis[2] - sortedMidis[1];
+      if (span <= 4) return [1, 2, 3];
+      if (span <= 6) {
+        if (gap1 <= 2 && gap2 >= 3) return [1, 2, 4];
+        if (gap1 >= 3 && gap2 <= 2) return [1, 3, 4];
+        return [1, 3, 5];
       }
-      return [1, 3, 5];
+      if (span <= 9) {
+        return gap1 <= 3 && gap2 >= 5 ? [1, 2, 5] : [1, 3, 5];
+      }
+      return gap1 <= 4 ? [1, 2, 5] : [1, 3, 5];
     }
     if (k === 4) {
+      if (span <= 6) return [1, 2, 3, 4];
       return sortedMidis[3] - sortedMidis[2] <= 3 ? [1, 2, 4, 5] : [1, 2, 3, 5];
     }
     return sortedMidis.map((_, idx) => Math.min(5, idx + 1) as Finger);
@@ -437,12 +446,21 @@ function assignChordFingers(sortedMidis: number[], hand: 'left' | 'right'): Fing
       return [2, 1];
     }
     if (k === 3) {
-      if (span >= 10) {
-        return sortedMidis[2] - sortedMidis[1] <= 4 ? [5, 2, 1] : [5, 3, 1];
+      const gap1 = sortedMidis[1] - sortedMidis[0];
+      const gap2 = sortedMidis[2] - sortedMidis[1];
+      if (span <= 4) return [3, 2, 1];
+      if (span <= 6) {
+        if (gap2 <= 2 && gap1 >= 3) return [4, 2, 1];
+        if (gap2 >= 3 && gap1 <= 2) return [4, 3, 1];
+        return [5, 3, 1];
       }
-      return [5, 3, 1];
+      if (span <= 9) {
+        return gap2 <= 3 && gap1 >= 5 ? [5, 2, 1] : [5, 3, 1];
+      }
+      return gap2 <= 4 ? [5, 2, 1] : [5, 3, 1];
     }
     if (k === 4) {
+      if (span <= 6) return [4, 3, 2, 1];
       return sortedMidis[1] - sortedMidis[0] <= 3 ? [5, 4, 2, 1] : [5, 3, 2, 1];
     }
     return sortedMidis.map((_, idx) => Math.max(1, 5 - idx) as Finger);

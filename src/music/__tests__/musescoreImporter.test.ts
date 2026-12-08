@@ -698,6 +698,38 @@ describe('Batch Review Desk & Multi-Tab Launcher', () => {
     expect(runawayRh.map((n) => n.finger)).toEqual([1, 5, 3, 2]);
     expect(new Set(runawayRh.map((n) => n.finger)).size).toBe(4);
 
+    // Close adjacent 3-note sustained frame (D4 -> E4 -> F4, span = 3 semitones) must use 1-2-3, not 1-3-5
+    const closeClusterRh: Array<{
+      midi: number;
+      startSec: number;
+      durationSec: number;
+      velocity: number;
+      hand: 'right';
+      finger?: 1 | 2 | 3 | 4 | 5;
+    }> = [
+      { midi: 62, startSec: 0.0, durationSec: 1.5, velocity: 0.8, hand: 'right' },
+      { midi: 64, startSec: 0.3, durationSec: 1.2, velocity: 0.8, hand: 'right' },
+      { midi: 65, startSec: 0.6, durationSec: 0.9, velocity: 0.8, hand: 'right' },
+    ];
+    assignErgonomicFingerings(closeClusterRh, 'right');
+    expect(closeClusterRh.map((n) => n.finger)).toEqual([1, 2, 3]);
+
+    // Mirror check for left hand close cluster (D3 -> E3 -> F3 -> 3-2-1)
+    const closeClusterLh: Array<{
+      midi: number;
+      startSec: number;
+      durationSec: number;
+      velocity: number;
+      hand: 'left';
+      finger?: 1 | 2 | 3 | 4 | 5;
+    }> = [
+      { midi: 50, startSec: 0.0, durationSec: 1.5, velocity: 0.7, hand: 'left' },
+      { midi: 52, startSec: 0.3, durationSec: 1.2, velocity: 0.7, hand: 'left' },
+      { midi: 53, startSec: 0.6, durationSec: 0.9, velocity: 0.7, hand: 'left' },
+    ];
+    assignErgonomicFingerings(closeClusterLh, 'left');
+    expect(closeClusterLh.map((n) => n.finger)).toEqual([3, 2, 1]);
+
     // Verify zero physically playable (<= 5 active reachable notes) overlapping same-finger collisions across MUSESCORE_SONGS
     for (const song of MUSESCORE_SONGS) {
       for (const hand of ['left', 'right'] as const) {
