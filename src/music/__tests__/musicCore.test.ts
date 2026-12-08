@@ -11,7 +11,8 @@ import { buildChord, detectChord } from '../chords';
 import { buildScaleSequence, getScaleFingering } from '../scales';
 import { Midi } from '@tonejs/midi';
 import { exportNotesToMidiArray } from '../midiParser';
-import { BUILTIN_SONGS } from '../songLibrary';
+import { BASE_BUILTIN_SONGS, BUILTIN_SONGS } from '../songLibrary';
+import { MUSESCORE_SONGS } from '../musescoreSongs';
 
 describe('music/notes', () => {
   it('converts between MIDI and note names accurately', () => {
@@ -173,5 +174,21 @@ describe('music/midiParser & songLibrary', () => {
     expect(byId.get('moonlight-sonata')!.duration).toBeGreaterThanOrEqual(105);
     expect(byId.get('fur-elise')!.duration).toBeGreaterThanOrEqual(80);
     expect(byId.get('jingle-bells')!.duration).toBeGreaterThanOrEqual(60);
+  });
+
+  it('marks un-upgraded built-in songs as (Improvised) while keeping MuseScore songs and BASE_BUILTIN_SONGS clean', () => {
+    const musescoreIds = new Set(MUSESCORE_SONGS.map((s) => s.id));
+
+    for (const baseSong of BASE_BUILTIN_SONGS) {
+      expect(baseSong.title.includes('(Improvised)'), `BASE_BUILTIN_SONGS ${baseSong.id}`).toBe(false);
+    }
+
+    for (const song of BUILTIN_SONGS) {
+      if (musescoreIds.has(song.id)) {
+        expect(song.title.includes('(Improvised)'), `MuseScore song ${song.id}`).toBe(false);
+      } else {
+        expect(song.title.endsWith(' (Improvised)'), `Improvised song ${song.id}`).toBe(true);
+      }
+    }
   });
 });

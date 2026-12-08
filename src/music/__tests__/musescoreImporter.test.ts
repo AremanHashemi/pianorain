@@ -23,10 +23,11 @@ import {
 import { parseScoreBytes } from '../importers/parseScoreFile';
 import {
   arrangeScoreToSong,
+  assignErgonomicFingerings,
   inferDefaultArrangeOptions,
   validateSongForLibrary,
 } from '../importers/scoreArranger';
-import { unpackMuseScoreSong } from '../musescoreSongs';
+import { MUSESCORE_SONGS, unpackMuseScoreSong } from '../musescoreSongs';
 import { BASE_BUILTIN_SONGS } from '../songLibrary';
 
 const encoder = new TextEncoder();
@@ -673,6 +674,68 @@ describe('Batch Review Desk & Multi-Tab Launcher', () => {
     } finally {
       await server.close();
       fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('assigns non-colliding anatomical fingers to sustained overlapping arpeggios and all imported MuseScore songs', () => {
+    // Exact Runaway right-hand sustained arpeggio pattern (G#4 -> E5 -> B4 -> A4 held simultaneously)
+    const runawayRh: Array<{
+      midi: number;
+      startSec: number;
+      durationSec: number;
+      velocity: number;
+      hand: 'right';
+      finger?: 1 | 2 | 3 | 4 | 5;
+    }> = [
+      { midi: 68, startSec: 49.3125, durationSec: 1.11, velocity: 0.86, hand: 'right' },
+      { midi: 76, startSec: 49.5, durationSec: 1.485, velocity: 0.86, hand: 'right' },
+      { midi: 71, startSec: 49.6875, durationSec: 1.485, velocity: 0.86, hand: 'right' },
+      { midi: 69, startSec: 50.0625, durationSec: 1.485, velocity: 0.86, hand: 'right' },
+    ];
+    assignErgonomicFingerings(runawayRh, 'right');
+
+    // Should form a clean ascending 1-2-3-5 hand shape (G#4=1, A4=2, B4=3, E5=5) with zero reuse
+    expect(runawayRh.map((n) => n.finger)).toEqual([1, 5, 3, 2]);
+    expect(new Set(runawayRh.map((n) => n.finger)).size).toBe(4);
+
+    // Verify zero physically playable (<= 5 active reachable notes) overlapping same-finger collisions across MUSESCORE_SONGS
+    for (const song of MUSESCORE_SONGS) {
+      for (const hand of ['left', 'right'] as const) {
+        const hn = song.notes
+          .filter((n) => n.hand === hand && n.finger !== undefined)
+          .sort((a, b) => a.startTime - b.startTime || a.midi - b.midi);
+        const effEnd = hn.map((n, i) => {
+          let end = n.startTime + n.duration;
+          for (let j = i + 1; j < hn.length; j++) {
+            if (hn[j].startTime >= end - 0.045) break;
+            if (Math.abs(hn[j].midi - n.midi) > 12) {
+              end = Math.min(end, hn[j].startTime);
+              break;
+            }
+          }
+          return end;
+        });
+
+        for (let i = 0; i < hn.length; i++) {
+          const a = hn[i];
+          for (let j = i + 1; j < hn.length; j++) {
+            const b = hn[j];
+            if (b.startTime >= effEnd[i] - 0.045) break;
+            if (a.midi !== b.midi && Math.abs(a.midi - b.midi) <= 12 && a.finger === b.finger) {
+              const activePitches = new Set<number>();
+              for (let k = 0; k <= j; k++) {
+                if (effEnd[k] > b.startTime + 0.045 && Math.abs(hn[k].midi - b.midi) <= 12) {
+                  activePitches.add(hn[k].midi);
+                }
+              }
+              expect(
+                activePitches.size,
+                `${song.id} (${hand}) finger ${a.finger} clash between midi ${a.midi}@${a.startTime} and ${b.midi}@${b.startTime}`
+              ).toBeGreaterThan(5);
+            }
+          }
+        }
+      }
     }
   });
 });

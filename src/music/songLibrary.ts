@@ -1646,14 +1646,21 @@ const overriddenBaseIds = new Set<string>();
 
 export const BUILTIN_SONGS: SongData[] = [
   // Upgrade any existing built-in song in-place when an exact MuseScore arrangement shares its ID
-  // (preserves catalog order, 34-Day Curriculum songId links, unique-ID invariants, and user high scores)
+  // (preserves catalog order, 34-Day Curriculum songId links, unique-ID invariants, and user high scores).
+  // Built-in songs not yet replaced by a MuseScore import are labeled "(Improvised)" in the UI while
+  // keeping BASE_BUILTIN_SONGS titles clean for MuseScore search/wishlist matching.
   ...BASE_BUILTIN_SONGS.map((baseSong) => {
     const upgraded = musescoreById.get(baseSong.id);
     if (upgraded) {
       overriddenBaseIds.add(baseSong.id);
       return upgraded;
     }
-    return baseSong;
+    return {
+      ...baseSong,
+      title: baseSong.title.endsWith('(Improvised)')
+        ? baseSong.title
+        : `${baseSong.title} (Improvised)`,
+    };
   }),
   // Append any brand-new MuseScore songs that are not overrides of BASE_BUILTIN_SONGS
   ...MUSESCORE_SONGS.filter((s) => !overriddenBaseIds.has(s.id)),

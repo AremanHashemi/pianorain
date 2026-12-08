@@ -449,16 +449,25 @@ function assignChordFingers(sortedMidis: number[], hand: 'left' | 'right'): Fing
   }
 }
 
+const OVERLAP_TOLERANCE_SEC = 0.045;
+const SUSTAINED_FRAME_MIN_OVERLAP_SEC = 0.14;
+const MAX_REACHABLE_HAND_SPAN_SEMIS = 12;
+
 /**
  * Ergonomic `1–5` piano fingering generator for a single hand stream.
  * Preserves explicit score `<fingering>` tags, assigns anatomical chord shapes,
- * and runs a melodic phrase Viterbi pass modeling natural finger spacing, thumb-under crossings,
- * and black-key thumb avoidance.
+ * anchors sustained/overlapping arpeggio hand frames, runs an overlap-aware melodic
+ * Viterbi pass, and enforces a final collision guard so no reachable held finger is reused.
  */
 export function assignErgonomicFingerings(notes: WorkingNote[], hand: 'left' | 'right'): void {
   if (notes.length === 0) return;
 
   notes.sort((a, b) => a.startSec - b.startSec || a.midi - b.midi);
+  const explicitNotes = new Set<WorkingNote>(notes.filter((n) => n.finger !== undefined));
+  const FINGERS: Finger[] = [1, 2, 3, 4, 5];
+  // Signed outward direction: +1 for RH ascending, -1 for LH ascending (so f2 - f1 > 0 means moving thumb -> pinky)
+  const dirSign = hand === 'right' ? 1 : -1;
+
   const clusters: WorkingNote[][] = [];
   for (const n of notes) {
     const last = clusters[clusters.length - 1];
@@ -469,7 +478,7 @@ export function assignErgonomicFingerings(notes: WorkingNote[], hand: 'left' | '
     }
   }
 
-  // First fill multi-note chord clusters lacking explicit fingerings
+  // Pass 1a: Fill simultaneous multi-note chord clusters lacking explicit fingerings
   for (const cl of clusters) {
     cl.sort((a, b) => a.midi - b.midi);
     if (cl.length >= 2 && cl.some((n) => n.finger === undefined)) {
@@ -485,11 +494,144 @@ export function assignErgonomicFingerings(notes: WorkingNote[], hand: 'left' | '
     }
   }
 
-  // Viterbi DP across clusters for single-note melodic runs (anchored by chords & explicit fingerings)
-  const FINGERS: Finger[] = [1, 2, 3, 4, 5];
-  // Signed outward direction: +1 for RH ascending, -1 for LH ascending (so f2 - f1 > 0 means moving thumb -> pinky)
-  const dirSign = hand === 'right' ? 1 : -1;
+  // Precompute effective finger-hold end time for each note:
+  // If a subsequent note in the same hand jumps > 12 semitones away from `notes[i]`,
+  // a human hand physically had to release `notes[i]` (leaving it on the sustain pedal),
+  // so that finger is free again for later arpeggio notes.
+  const effectiveHoldEnd = new Array<number>(notes.length);
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i];
+    let holdEnd = n.startSec + n.durationSec;
+    for (let j = i + 1; j < notes.length; j++) {
+      const later = notes[j];
+      if (later.startSec >= holdEnd - OVERLAP_TOLERANCE_SEC) break;
+      if (Math.abs(later.midi - n.midi) > MAX_REACHABLE_HAND_SPAN_SEMIS) {
+        holdEnd = Math.min(holdEnd, later.startSec);
+        break;
+      }
+    }
+    effectiveHoldEnd[i] = holdEnd;
+  }
 
+  // Build quick index lookup from note object -> sorted index in `notes`
+  const noteIndexMap = new Map<WorkingNote, number>();
+  for (let i = 0; i < notes.length; i++) {
+    noteIndexMap.set(notes[i], i);
+  }
+
+  // Helper: collect notes physically overlapping a target note within a reachable <= 12 semitone hand span
+  const getOverlappingReachable = (
+    target: WorkingNote,
+    targetIdx: number,
+    toleranceSec: number
+  ): WorkingNote[] => {
+    const tStart = target.startSec;
+    const tEnd = effectiveHoldEnd[targetIdx];
+    const result: WorkingNote[] = [];
+    // Scan backwards up to 8s of prior onsets (covers even very slow sustained pedal notes)
+    for (let j = targetIdx - 1; j >= 0; j--) {
+      const prev = notes[j];
+      if (tStart - prev.startSec > 8) break;
+      if (prev.midi === target.midi) continue;
+      const prevEnd = effectiveHoldEnd[j];
+      const overlap = Math.min(tEnd, prevEnd) - Math.max(tStart, prev.startSec);
+      if (overlap >= toleranceSec && Math.abs(prev.midi - target.midi) <= MAX_REACHABLE_HAND_SPAN_SEMIS) {
+        result.push(prev);
+      }
+    }
+    // Scan forwards while onsets still overlap target
+    for (let j = targetIdx + 1; j < notes.length; j++) {
+      const next = notes[j];
+      if (next.startSec >= tEnd - toleranceSec) break;
+      if (next.midi === target.midi) continue;
+      const nextEnd = effectiveHoldEnd[j];
+      const overlap = Math.min(tEnd, nextEnd) - Math.max(tStart, next.startSec);
+      if (overlap >= toleranceSec && Math.abs(next.midi - target.midi) <= MAX_REACHABLE_HAND_SPAN_SEMIS) {
+        result.push(next);
+      }
+    }
+    return result;
+  };
+
+  // Pass 1b: Detect sustained overlapping arpeggio / polyphonic hand frames
+  // (e.g. staggered notes held together within <= 12 semitones like G#4-E5-B4-A4 -> 1-5-3-2).
+  // Evaluate larger simultaneous pitch frames first so a 4-note arpeggio establishes its full shape.
+  interface SustainedFrame {
+    members: WorkingNote[];
+    distinctMidis: number[];
+    span: number;
+  }
+  const candidateFrames: SustainedFrame[] = [];
+  for (let i = 0; i < notes.length; i++) {
+    const cur = notes[i];
+    const tOn = cur.startSec;
+    const curEnd = effectiveHoldEnd[i];
+    const activeAtOnset: WorkingNote[] = [cur];
+    for (let j = i - 1; j >= 0; j--) {
+      const prev = notes[j];
+      if (tOn - prev.startSec > 8) break;
+      const prevEnd = effectiveHoldEnd[j];
+      const overlap = Math.min(prevEnd, curEnd) - tOn;
+      if (overlap >= SUSTAINED_FRAME_MIN_OVERLAP_SEC) {
+        activeAtOnset.push(prev);
+      }
+    }
+    if (activeAtOnset.length < 2) continue;
+
+    // Keep the subset closest in pitch to `cur` whose total span stays within <= 12 semitones
+    activeAtOnset.sort(
+      (a, b) => Math.abs(a.midi - cur.midi) - Math.abs(b.midi - cur.midi) || b.startSec - a.startSec
+    );
+    const frameMembers: WorkingNote[] = [];
+    let minM = cur.midi;
+    let maxM = cur.midi;
+    for (const m of activeAtOnset) {
+      const nextMin = Math.min(minM, m.midi);
+      const nextMax = Math.max(maxM, m.midi);
+      if (nextMax - nextMin <= MAX_REACHABLE_HAND_SPAN_SEMIS) {
+        frameMembers.push(m);
+        minM = nextMin;
+        maxM = nextMax;
+      }
+    }
+
+    const distinctMidis = Array.from(new Set(frameMembers.map((m) => m.midi))).sort((a, b) => a - b);
+    if (distinctMidis.length >= 3 && distinctMidis.length <= 5) {
+      candidateFrames.push({
+        members: frameMembers,
+        distinctMidis,
+        span: distinctMidis[distinctMidis.length - 1] - distinctMidis[0],
+      });
+    }
+  }
+
+  // Anchor largest sustained frames first
+  candidateFrames.sort((a, b) => b.distinctMidis.length - a.distinctMidis.length || b.span - a.span);
+  for (const frame of candidateFrames) {
+    const shapeFingers = assignChordFingers(frame.distinctMidis, hand);
+    const pitchToFinger = new Map<number, Finger>();
+    for (let k = 0; k < frame.distinctMidis.length; k++) {
+      pitchToFinger.set(frame.distinctMidis[k], shapeFingers[k]);
+    }
+
+    // Check if any already-assigned member in this frame conflicts with the proposed shape
+    let conflict = false;
+    for (const m of frame.members) {
+      if (m.finger !== undefined && m.finger !== pitchToFinger.get(m.midi)) {
+        conflict = true;
+        break;
+      }
+    }
+    if (conflict) continue;
+
+    for (const m of frame.members) {
+      if (m.finger === undefined) {
+        m.finger = pitchToFinger.get(m.midi);
+      }
+    }
+  }
+
+  // Pass 2: Overlap-aware Viterbi DP across clusters for remaining single-note melodic runs
   const dpCosts: number[][] = [];
   const dpPrev: number[][] = [];
 
@@ -501,6 +643,14 @@ export function assignErgonomicFingerings(notes: WorkingNote[], hand: 'left' | '
 
     // Anchor finger for chords: RH uses top melody finger (or bottom), LH uses bass/anchor finger
     const fixedFinger = isSingle ? note.finger : cl[hand === 'right' ? cl.length - 1 : 0].finger;
+
+    // Gather already-assigned overlapping reachable notes to constrain single-note candidates
+    const overlappingAssigned =
+      isSingle && fixedFinger === undefined
+        ? getOverlappingReachable(note, noteIndexMap.get(note) ?? 0, OVERLAP_TOLERANCE_SEC).filter(
+            (o) => o.finger !== undefined
+          )
+        : [];
 
     const rowCost = new Array<number>(5).fill(Infinity);
     const rowPrev = new Array<number>(5).fill(0);
@@ -516,6 +666,19 @@ export function assignErgonomicFingerings(notes: WorkingNote[], hand: 'left' | '
         if (black && f === 5) local += 1.1;
         // Slight comfort preference for middle fingers 2, 3, 4 on phrase openings
         if (f === 2 || f === 3) local -= 0.15;
+
+        // Strong polyphonic overlap constraints against already-anchored held notes
+        for (const held of overlappingAssigned) {
+          const hf = held.finger!;
+          if (hf === f) {
+            local += 45;
+          } else {
+            const rel = (note.midi - held.midi) * dirSign;
+            if ((rel > 0 && f <= hf) || (rel < 0 && f >= hf)) {
+              local += 18;
+            }
+          }
+        }
       }
 
       if (t === 0) {
@@ -528,8 +691,13 @@ export function assignErgonomicFingerings(notes: WorkingNote[], hand: 'left' | '
       const prevAnchor = prevCl[hand === 'right' ? prevCl.length - 1 : 0];
       const dt = Math.max(0.01, note.startSec - prevAnchor.startSec);
 
-      // Phrase boundary reset after long rest >= 0.65s
-      if (dt >= 0.65) {
+      // Phrase boundary reset after long rest >= 0.65s (only if previous note is no longer physically held)
+      const prevAnchorIdx = noteIndexMap.get(prevAnchor) ?? 0;
+      const prevStillHeld =
+        effectiveHoldEnd[prevAnchorIdx] > note.startSec + OVERLAP_TOLERANCE_SEC &&
+        Math.abs(note.midi - prevAnchor.midi) <= MAX_REACHABLE_HAND_SPAN_SEMIS;
+
+      if (dt >= 0.65 && !prevStillHeld) {
         let bestP = 0;
         for (let p = 1; p < 5; p++) {
           if (dpCosts[t - 1][p] < dpCosts[t - 1][bestP]) bestP = p;
@@ -552,8 +720,8 @@ export function assignErgonomicFingerings(notes: WorkingNote[], hand: 'left' | '
           // Repeated pitch: keeping same finger (or quick 3-2-1 alternation on very fast repeats)
           trans = df === 0 ? 0 : dt < 0.14 && Math.abs(df) === 1 ? 0.2 : 1.2;
         } else if (df === 0) {
-          // Using the exact same finger on two different consecutive notes is awkward
-          trans = dt < 0.35 ? 6.5 : 3.2;
+          // Reusing the exact same finger on a different pitch while still holding the previous note is impossible
+          trans = prevStillHeld ? 55 : dt < 0.35 ? 6.5 : 3.2;
         } else if (signedSemis > 0) {
           // Moving thumb -> pinky direction
           if (df > 0) {
@@ -562,10 +730,10 @@ export function assignErgonomicFingerings(notes: WorkingNote[], hand: 'left' | '
             if (signedSemis > df * 3 + 2) trans += 4.0;
           } else {
             // Thumb-under crossing! Valid when thumb (f === 1) crosses under 2, 3, or 4 on small upward step
-            if (f === 1 && (pf === 2 || pf === 3 || pf === 4) && signedSemis <= 4 && !black) {
+            if (f === 1 && (pf === 2 || pf === 3 || pf === 4) && signedSemis <= 4 && !black && !prevStillHeld) {
               trans = 0.85;
             } else {
-              trans = 7.5;
+              trans = prevStillHeld ? 22 : 7.5;
             }
           }
         } else {
@@ -577,10 +745,10 @@ export function assignErgonomicFingerings(notes: WorkingNote[], hand: 'left' | '
             if (stepDown > -df * 3 + 2) trans += 4.0;
           } else {
             // Finger-over-thumb crossing! Valid when 2, 3, or 4 crosses over thumb (pf === 1)
-            if (pf === 1 && (f === 2 || f === 3 || f === 4) && stepDown <= 4) {
+            if (pf === 1 && (f === 2 || f === 3 || f === 4) && stepDown <= 4 && !prevStillHeld) {
               trans = 0.85;
             } else {
-              trans = 7.5;
+              trans = prevStillHeld ? 22 : 7.5;
             }
           }
         }
@@ -612,6 +780,79 @@ export function assignErgonomicFingerings(notes: WorkingNote[], hand: 'left' | '
     }
     curFIdx = dpPrev[t][curFIdx];
     if (curFIdx < 0) curFIdx = 0;
+  }
+
+  // Pass 3: Deterministic overlap collision guard
+  // Ensures no auto-assigned note reuses a finger still held on another pitch within <= 12 semitones.
+  for (let i = 0; i < notes.length; i++) {
+    const cur = notes[i];
+    if (explicitNotes.has(cur) || cur.finger === undefined) continue;
+
+    // Collect currently physically-held prior notes within <= 12 semitones of `cur`
+    const held: WorkingNote[] = [];
+    for (let j = i - 1; j >= 0; j--) {
+      const prev = notes[j];
+      if (cur.startSec - prev.startSec > 8) break;
+      if (prev.midi === cur.midi || prev.finger === undefined) continue;
+      if (
+        effectiveHoldEnd[j] > cur.startSec + OVERLAP_TOLERANCE_SEC &&
+        Math.abs(prev.midi - cur.midi) <= MAX_REACHABLE_HAND_SPAN_SEMIS
+      ) {
+        held.push(prev);
+      }
+    }
+    if (held.length === 0) continue;
+
+    const usedByHeld = new Set<Finger>(held.map((h) => h.finger!));
+    const hasCollision = usedByHeld.has(cur.finger);
+    if (!hasCollision) continue;
+
+    // Also inspect upcoming overlapping notes that already have fingers to avoid creating a forward clash
+    const futureHeld: WorkingNote[] = [];
+    const curEnd = effectiveHoldEnd[i];
+    for (let j = i + 1; j < notes.length; j++) {
+      const next = notes[j];
+      if (next.startSec >= curEnd - OVERLAP_TOLERANCE_SEC) break;
+      if (next.midi === cur.midi || next.finger === undefined) continue;
+      if (Math.abs(next.midi - cur.midi) <= MAX_REACHABLE_HAND_SPAN_SEMIS) {
+        futureHeld.push(next);
+      }
+    }
+
+    const freeFingers = FINGERS.filter((f) => !usedByHeld.has(f));
+    if (freeFingers.length === 0) continue; // Physically > 5 simultaneous pitches held (pedaled)
+
+    const curBlack = isBlackKey(cur.midi);
+    let bestFinger = freeFingers[0];
+    let bestScore = Infinity;
+
+    for (const f of freeFingers) {
+      let score = 0;
+      if (curBlack && f === 1) score += 1.5;
+      if (curBlack && f === 5) score += 0.7;
+
+      for (const h of held) {
+        const hf = h.finger!;
+        const signedSemis = (cur.midi - h.midi) * dirSign;
+        const df = f - hf;
+        if ((signedSemis > 0 && df <= 0) || (signedSemis < 0 && df >= 0)) {
+          score += 25;
+        } else {
+          score += Math.abs(Math.abs(signedSemis) - Math.abs(df) * 2) * 0.6;
+        }
+      }
+
+      for (const fut of futureHeld) {
+        if (fut.finger === f) score += 8;
+      }
+
+      if (score < bestScore) {
+        bestScore = score;
+        bestFinger = f;
+      }
+    }
+
+    cur.finger = bestFinger;
   }
 }
 
